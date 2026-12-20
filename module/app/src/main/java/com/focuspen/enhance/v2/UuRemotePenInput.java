@@ -33,11 +33,12 @@ final class UuRemotePenInput {
     private static long lastDiagAt;
     private static final Matrix[] rotations = { new Matrix(), rotation(90), rotation(180), rotation(270) };
 
-    static synchronized void install(ClassLoader loader) {
+    static synchronized void install(ClassLoader loader, String process) {
         if (installed) return;
         try {
             var activityThread = XposedHelpers.findClass("android.app.ActivityThread", loader);
             var applyTransform = XposedHelpers.findMethodExact(MotionEvent.class, "applyTransform", Matrix.class);
+            try {
             XposedHelpers.findAndHookMethod("android.view.ViewRootImpl$WindowInputEventReceiver", loader,
                     "onInputEvent", InputEvent.class, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam param) throws ReflectiveOperationException {
@@ -79,6 +80,11 @@ final class UuRemotePenInput {
                     }
                 }
             });
+            } catch (Throwable viewHookFailure) {
+                Log.w("FocusPenRemote", "UU view input hook unavailable in " + process, viewHookFailure);
+                XposedBridge.log("FocusPen UU view hook unavailable in " + process + ": " + viewHookFailure);
+            }
+            try {
             XposedHelpers.findAndHookMethod("M5.c", loader, "c", MotionEvent.class, new XC_MethodHook() {
                 private static final String COPY = "focuspen.uu.relativeCopy";
                 private boolean loggedCorrection;
@@ -119,11 +125,16 @@ final class UuRemotePenInput {
                     if (param.getObjectExtra(COPY) instanceof MotionEvent copy) copy.recycle();
                 }
             });
+            } catch (Throwable relativeHookFailure) {
+                Log.w("FocusPenRemote", "UU relative hook unavailable in " + process, relativeHookFailure);
+                XposedBridge.log("FocusPen UU relative hook unavailable in " + process + ": " + relativeHookFailure);
+            }
             installed = true;
             hookPenIdentity();
-            XposedBridge.log("FocusPen UU Android input hook ready");
+            XposedBridge.log("FocusPen UU Android input hook ready process=" + process);
         } catch (RuntimeException | LinkageError failure) {
-            Log.w("FocusPenRemote", "UU Android input hook unavailable", failure);
+            Log.w("FocusPenRemote", "UU Android input hook unavailable in " + process, failure);
+            XposedBridge.log("FocusPen UU install failed in " + process + ": " + failure);
         }
     }
 

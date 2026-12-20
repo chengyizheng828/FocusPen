@@ -23,8 +23,8 @@ public final class ModernEntry extends XposedModule {
 
     @Override public void onPackageReady(PackageReadyParam param) {
         String process = processName;
-        if (UuRemotePenInput.PACKAGE.equals(process)) {
-            UuRemotePenInput.install(param.getClassLoader());
+        if (process != null && process.startsWith(UuRemotePenInput.PACKAGE)) {
+            UuRemotePenInput.install(param.getClassLoader(), process);
             return;
         }
         if ("com.miui.securitycore".equals(process) || "com.android.systemui".equals(process)

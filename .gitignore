@@ -13,3 +13,4 @@ work/
 **/*.pem
 **/*.key
 **/src/debug/assets/writing-audio/
+lspd_config.db

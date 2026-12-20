@@ -17,8 +17,8 @@ public final class XposedEntry implements IXposedHookLoadPackage {
     private static boolean bootstrapScheduled, hostAttempted;
     @Override public void handleLoadPackage(LoadPackageParam p) {
         String process = p.processName;
-        if (UuRemotePenInput.PACKAGE.equals(p.packageName) && p.packageName.equals(process)) {
-            UuRemotePenInput.install(p.classLoader);
+        if (UuRemotePenInput.PACKAGE.equals(p.packageName)) {
+            UuRemotePenInput.install(p.classLoader, process);
             return;
         }
         if ("android".equals(p.packageName))
