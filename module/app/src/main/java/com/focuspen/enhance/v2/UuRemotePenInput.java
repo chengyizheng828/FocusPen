@@ -38,6 +38,7 @@ final class UuRemotePenInput {
         try {
             var activityThread = XposedHelpers.findClass("android.app.ActivityThread", loader);
             var applyTransform = XposedHelpers.findMethodExact(MotionEvent.class, "applyTransform", Matrix.class);
+            cacheRawAccessors();
             try {
             XposedHelpers.findAndHookMethod("android.view.ViewRootImpl$WindowInputEventReceiver", loader,
                     "onInputEvent", InputEvent.class, new XC_MethodHook() {
@@ -48,20 +49,20 @@ final class UuRemotePenInput {
                     int action = event.getActionMasked();
                     if (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_HOVER_MOVE) return;
                     InputDevice device = event.getDevice();
-                    int source = event.getSource();
+                    int source = rawSource(event);
+                    int tool = rawToolType(event);
                     boolean pen = isPen(device);
                     long key = ((long)event.getDeviceId() << 32) | (source & 0xffffffffL);
                     if (observedSources.add(key)) {
                         Log.i("FocusPenRemote", "UU Android input id=" + event.getDeviceId()
                                 + " source=0x" + Integer.toHexString(source)
-                                + " tool=" + event.getToolType(0) + " pen=" + pen);
+                                + " tool=" + tool + " pen=" + pen);
                     }
-                    if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE)
-                        diagnose("view", event, action, source, pen);
+                    diagnose("view", event, action, source, tool, pen);
                     if (!enabled) return;
                     boolean stylusHover = action == MotionEvent.ACTION_HOVER_MOVE
-                            && event.isFromSource(InputDevice.SOURCE_STYLUS)
-                            && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
+                            && (source & InputDevice.SOURCE_STYLUS) != 0
+                            && tool == MotionEvent.TOOL_TYPE_STYLUS;
                     if (!stylusHover) return;
                     DisplayManager manager = app == null ? null : app.getSystemService(DisplayManager.class);
                     Display display = manager == null ? null : manager.getDisplay(Display.DEFAULT_DISPLAY);
@@ -94,7 +95,7 @@ final class UuRemotePenInput {
                     int action = event.getActionMasked();
                     if (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_HOVER_MOVE) return;
                     boolean pen = isPen(event.getDevice());
-                    diagnose("relative", event, action, event.getSource(), pen);
+                    diagnose("relative", event, action, rawSource(event), rawToolType(event), pen);
                     if (!pen) return;
                     Context app = (Context)XposedHelpers.callStaticMethod(activityThread, "currentApplication");
                     if (app == null) return;
@@ -132,7 +133,7 @@ final class UuRemotePenInput {
             installed = true;
             hookPenIdentity();
             XposedBridge.log("FocusPen UU Android input hook ready process=" + process);
-        } catch (RuntimeException | LinkageError failure) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             Log.w("FocusPenRemote", "UU Android input hook unavailable in " + process, failure);
             XposedBridge.log("FocusPen UU install failed in " + process + ": " + failure);
         }
@@ -140,7 +141,7 @@ final class UuRemotePenInput {
 
     /** Throttled diagnostic: reveals which path carries UU's control events, whether the
      *  events still look like the pen, and what the display rotation is at that moment. */
-    private static void diagnose(String path, MotionEvent event, int action, int source, boolean pen) {
+    private static void diagnose(String path, MotionEvent event, int action, int source, int tool, boolean pen) {
         long now = System.currentTimeMillis();
         synchronized (UuRemotePenInput.class) {
             if (now - lastDiagAt < 2000) return;
@@ -156,14 +157,45 @@ final class UuRemotePenInput {
             rotation = display == null ? -1 : display.getRotation();
         } catch (Throwable ignored) { }
         Log.i("FocusPenRemote", "UU diag[" + path + "] action=" + action
-                + " source=0x" + Integer.toHexString(source) + " tool=" + event.getToolType(0)
+                + " source=0x" + Integer.toHexString(source) + " tool=" + tool
                 + " pen=" + pen + " axisFix=" + enabled + " hidePen=" + hidePen
                 + " rotation=" + rotation);
     }
 
     private static boolean isPen(InputDevice device) {
-        return device != null && ("Xiaomi Focus Pen Mouse".equals(device.getName())
-                || device.getVendorId() == 0x22 && device.getProductId() == 0x4d80);
+        if (device == null) return false;
+        try {
+            String realName = (String) XposedBridge.invokeOriginalMethod(devNameMethod, device, new Object[0]);
+            if ("Xiaomi Focus Pen Mouse".equals(realName)) return true;
+            int realVendor = (Integer) XposedBridge.invokeOriginalMethod(devVendorMethod, device, new Object[0]);
+            int realProduct = (Integer) XposedBridge.invokeOriginalMethod(devProductMethod, device, new Object[0]);
+            return realVendor == 0x22 && realProduct == 0x4d80;
+        } catch (Throwable failure) {
+            return "Xiaomi Focus Pen Mouse".equals(device.getName());
+        }
+    }
+
+    /* hidePen spoofs MotionEvent.getSource/getToolType process-wide; axis fixes must
+     *  judge the pen from the ORIGINAL values or the correction never triggers. */
+    private static java.lang.reflect.Method rawSourceMethod, rawToolMethod;
+    private static java.lang.reflect.Method devNameMethod, devVendorMethod, devProductMethod;
+
+    private static void cacheRawAccessors() throws ReflectiveOperationException {
+        rawSourceMethod = MotionEvent.class.getMethod("getSource");
+        rawToolMethod = MotionEvent.class.getMethod("getToolType", int.class);
+        devNameMethod = InputDevice.class.getMethod("getName");
+        devVendorMethod = InputDevice.class.getMethod("getVendorId");
+        devProductMethod = InputDevice.class.getMethod("getProductId");
+    }
+
+    private static int rawSource(MotionEvent event) {
+        try { return (Integer) XposedBridge.invokeOriginalMethod(rawSourceMethod, event, new Object[0]); }
+        catch (Throwable ignored) { return event.getSource(); }
+    }
+
+    private static int rawToolType(MotionEvent event) {
+        try { return (Integer) XposedBridge.invokeOriginalMethod(rawToolMethod, event, new Object[]{0}); }
+        catch (Throwable ignored) { return event.getToolType(0); }
     }
 
     /** Spoof the pen's identity inside UU so its pen-specific branch never matches.
