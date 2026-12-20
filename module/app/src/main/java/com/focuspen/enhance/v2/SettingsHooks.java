@@ -167,6 +167,35 @@ final class SettingsHooks {
             }
         });
         hookPreferenceRows(cl, holder);
+        try { hookDropdownIndicators(cl, holder); }
+        catch (Exception | LinkageError failure) { Log.w("FocusPenSettings", "Native dropdown indicator styling unavailable", failure); }
+    }
+
+    /** Keep Miuix's original menu and selected marker; hide empty markers for our options only. */
+    private static void hookDropdownIndicators(ClassLoader cl, Class<?> holder) throws Exception {
+        String marker = PREFIX + "dropdownAdapter";
+        Class<?> adapter = cl.loadClass("A4.d");
+        Class<?> dropdown = cl.loadClass("miuix.preference.DropDownPreference");
+        register(adapter, "getDropDownView", int.class, android.view.View.class, android.view.ViewGroup.class,
+                new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        if (!Boolean.TRUE.equals(XposedHelpers.getAdditionalInstanceField(p.thisObject, marker))
+                                || !(p.getResult() instanceof android.view.View row)) return;
+                        android.view.View indicator = row.findViewById(android.R.id.checkbox);
+                        if (indicator instanceof android.widget.CompoundButton checked)
+                            checked.setVisibility(checked.isChecked() ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
+                    }
+                });
+        register(dropdown, "onBindViewHolder", holder, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                String key = (String) call(p.thisObject, "getKey");
+                if (key == null || !key.startsWith(PREFIX)) return;
+                android.view.View row = (android.view.View) XposedHelpers.getObjectField(p.args[0], "itemView");
+                android.view.View widget = row.findViewById(GuideNative.resource(row.getContext(), "id", "spinner"));
+                if (widget instanceof android.widget.Spinner spinner && adapter.isInstance(spinner.getAdapter()))
+                    XposedHelpers.setAdditionalInstanceField(spinner.getAdapter(), marker, true);
+            }
+        });
     }
 
     private static void hookGroupDecoration(ClassLoader cl) throws Exception {
@@ -497,12 +526,16 @@ final class SettingsHooks {
                 case "keys": {
                     toggle(b, group, ConfigSpec.KEYS, "启用按键增强", "标准版按键与 Pro 手势使用自定义设置");
                     slider(b, group, ConfigSpec.TIMING, "按键识别时间", 100, 400, 1);
+                    ArrayList<PenAction> actions = new ArrayList<>();
+                    for (PenAction action : PenAction.values()) if (action != PenAction.NATIVE) actions.add(action);
+                    String[] actionIds = actions.stream().map(action -> action.id).toArray(String[]::new);
+                    String[] actionLabels = actions.stream().map(action -> action.label).toArray(String[]::new);
                     for (int button = 1; button <= 3; button++) {
                         if (button == 3) {
-                            choices(b, screen, ConfigSpec.LASER_ACTIVATION, "焦点键 · 激光笔模式启用方式",
-                                    new Object[]{"hold","toggle"},new String[]{"按住开启","按住切换"},
-                                    new String[]{"按住显示激光，松开隐藏","长按一次开启，再长按一次关闭"});
                             Object buttonGroup=category(c,screen,"focus.help","演示操作");
+                            dropdown(b, buttonGroup, ConfigSpec.LASER_ACTIVATION, "焦点键 · 激光笔模式启用方式",
+                                    new String[]{"hold","toggle"},new String[]{"按住开启","按住切换"},
+                                    new String[]{"按住显示激光，松开隐藏","长按一次开启，再长按一次关闭"});
                             information(c,buttonGroup,"focus.color","演示中切换颜色","激光或圈注时，短按速记键切换上一色，短按截图键切换下一色。已有笔迹保持原色。");
                             Object mouseGroup=category(c,screen,"focus.mouse","鼠标模式");
                             information(c,mouseGroup,"focus.mouse.keys","三个按键说明","速记键、截图键是笔身侧键（即系统全局按键设置中的两枚侧键）；焦点键是笔上独立的焦点按键，用于激光、圈注与鼠标模式。下方每项都标明了对应哪个按键。");
@@ -519,22 +552,22 @@ final class SettingsHooks {
                             toggle(b, mouseGroup, ConfigSpec.MOUSE_ACCEL, "动态指针速度", "根据移动快慢实时变速：慢速按下方精细速度执行，快速滑动最高到下方快速上限，兼顾快速移动与精细操作");
                             slider(b, mouseGroup, ConfigSpec.MOUSE_ACCEL_MIN, "动态速度 · 精细速度（%）", 20, 100, 5);
                             slider(b, mouseGroup, ConfigSpec.MOUSE_ACCEL_MAX, "动态速度 · 快速上限（%）", 100, 500, 10);
-                            choices(b, screen, ConfigSpec.MOUSE_LEFT, "速记键 · 鼠标模式下的作用",
-                                    new Object[]{"touch","left"}, new String[]{"触摸指针","鼠标左键"},
+                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_LEFT, "速记键 · 鼠标模式下的作用",
+                                    new String[]{"touch","left"}, new String[]{"触摸指针","鼠标左键"},
                                     new String[]{"按住并移动等于手指拖动，评论区可滑动，支持边缘返回和小白条","标准鼠标左键"});
-                            choices(b, screen, ConfigSpec.MOUSE_RIGHT, "截图键 · 鼠标模式下的作用",
-                                    new Object[]{"back","right"}, new String[]{"返回键","鼠标右键"},
+                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_RIGHT, "截图键 · 鼠标模式下的作用",
+                                    new String[]{"back","right"}, new String[]{"返回键","鼠标右键"},
                                     new String[]{"按下为返回，按住等同长按返回","标准鼠标右键"});
-                            choices(b, screen, ConfigSpec.MOUSE_FOCUS_SINGLE, "焦点键 · 单击（鼠标模式下）",
-                                    new Object[]{"home","recents","back","none"},
+                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_FOCUS_SINGLE, "焦点键 · 单击（鼠标模式下）",
+                                    new String[]{"home","recents","back","none"},
                                     new String[]{"回到桌面","多任务","返回键","无"},
                                     new String[]{"鼠标模式下单击焦点键：回到桌面","鼠标模式下单击焦点键：打开多任务","鼠标模式下单击焦点键：执行返回","鼠标模式下单击焦点键：不执行操作"});
-                            choices(b, screen, ConfigSpec.MOUSE_FOCUS_DOUBLE, "焦点键 · 双击（鼠标模式下）",
-                                    new Object[]{"wheel","recents","home","back","exitMouse","none"},
+                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_FOCUS_DOUBLE, "焦点键 · 双击（鼠标模式下）",
+                                    new String[]{"wheel","recents","home","back","exitMouse","none"},
                                     new String[]{"滚轮模式","多任务","回到桌面","返回键","退出鼠标模式","无"},
                                     new String[]{"鼠标模式下双击焦点键：进入/退出滚轮模式（滚轮模式内速记键上滚、截图键下滚，长按持续滚动）","鼠标模式下双击焦点键：打开多任务","鼠标模式下双击焦点键：回到桌面","鼠标模式下双击焦点键：执行返回","鼠标模式下双击焦点键：退出鼠标模式","鼠标模式下双击焦点键：不执行操作"});
-                            choices(b, screen, ConfigSpec.MOUSE_FOCUS_HOLD, "焦点键 · 长按（鼠标模式下）",
-                                    new Object[]{"exitMouse","home","recents","back","none"},
+                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_FOCUS_HOLD, "焦点键 · 长按（鼠标模式下）",
+                                    new String[]{"exitMouse","home","recents","back","none"},
                                     new String[]{"退出鼠标模式","回到桌面","多任务","返回键","无"},
                                     new String[]{"鼠标模式下长按焦点键：退出鼠标模式","鼠标模式下长按焦点键：回到桌面","鼠标模式下长按焦点键：打开多任务","鼠标模式下长按焦点键：执行返回","鼠标模式下长按焦点键：不执行操作"});
                             information(c,mouseGroup,"focus.mouse.wheel","滚轮模式怎么用","鼠标模式下双击焦点键进入：速记键点一下向上滚、长按连续上滚；截图键点一下向下滚、长按连续下滚；再双击焦点键退出滚轮模式（笔悬停不动，只滚动页面）。");
@@ -543,8 +576,8 @@ final class SettingsHooks {
                         Object buttonGroup = category(c, screen, "keys.button" + button, buttonName(button));
                         for (String suffix : new String[]{"Short", "Long", "Double"}) {
                             String key = "button" + button + suffix;
-                            Object actionRow = navigation(c, buttonGroup, key, buttonName(button) + " · " + (suffix.equals("Short") ? "单击" : suffix.equals("Long") ? "长按" : "快速双击"), null);
-                            b.updates.add(s -> call(actionRow, "h", PenAction.parse(s.text(key)).label));
+                            dropdown(b, buttonGroup, key, buttonName(button) + " · " + (suffix.equals("Short") ? "单击" : suffix.equals("Long") ? "长按" : "快速双击"),
+                                    actionIds, actionLabels, null);
                         }
                     }
                     information(c, group, "keys.timing", "短按响应", "为区分长按和快速双击，部分短按会稍后响应。识别为长按或双击后，不再触发短按。");
@@ -982,6 +1015,46 @@ final class SettingsHooks {
         b.updates.add(s -> { call(pref, "setEnabled", s.available); call(pref, "setChecked", s.flag(key)); });
         add(group, pref);
     }
+    /** Use the verified HyperOS host's native Miuix dropdown and its spinner adapter.
+     * Configuration remains owned by ConfigProvider; the preference itself is non-persistent.
+     */
+    private static void dropdown(Binding b, Object group, String key, String title,
+                                 String[] values, String[] labels, String[] summaries) throws Exception {
+        Object pref = preference(b.context, "miuix.preference.DropDownPreference", key, title, null);
+        // h sets displayed entries, i sets the corresponding persisted identifiers, k selects by identifier.
+        call(pref, "h", (Object) labels);
+        call(pref, "i", (Object) values);
+        listener(pref, "setOnPreferenceChangeListener", args -> {
+            String value = String.valueOf(args[1]);
+            if (!java.util.Arrays.asList(values).contains(value) || value.equals(config.get().text(key))) return false;
+            return edit(b.context, key, value);
+        });
+        String[] displayedLegacy = {null};
+        b.updates.add(snapshot -> {
+            call(pref, "setEnabled", snapshot.available);
+            String current = snapshot.text(key);
+            int selected = java.util.Arrays.asList(values).indexOf(current);
+            // Older backups can contain a valid action hidden by the previous settings screen.
+            // Keep that value visible until the user selects one of the available choices.
+            if (selected < 0 && !current.equals(displayedLegacy[0])) {
+                displayedLegacy[0] = current;
+                String[] extendedValues = java.util.Arrays.copyOf(values, values.length + 1);
+                String[] extendedLabels = java.util.Arrays.copyOf(labels, labels.length + 1);
+                extendedValues[values.length] = current;
+                extendedLabels[labels.length] = "native".equals(current) ? PenAction.NATIVE.label
+                        : "exitMouse".equals(current) ? "退出鼠标模式" : current;
+                call(pref, "h", (Object) extendedLabels);
+                call(pref, "i", (Object) extendedValues);
+            } else if (selected >= 0 && displayedLegacy[0] != null) {
+                displayedLegacy[0] = null;
+                call(pref, "h", (Object) labels);
+                call(pref, "i", (Object) values);
+            }
+            call(pref, "k", current);
+            call(pref, "setSummary", summaries != null && selected >= 0 ? summaries[selected] : null);
+        });
+        add(group, pref);
+    }
     private static void choices(Binding b, Object screen, String key, String title, Object[] values, String[] labels, String[] summaries) throws Exception {
         Object group = preference(b.context, "miuix.preference.SingleChoicePreferenceCategory", key + ".choices", title, null);
         if (ConfigSpec.LASER_ACTIVATION.equals(key))
@@ -1023,14 +1096,15 @@ final class SettingsHooks {
         });
         add(group, sliderPreference);
     }
-    private static void edit(Context c, String key, Object value) {
+    private static boolean edit(Context c, String key, Object value) {
         try {
             Bundle b = new Bundle(); ConfigStore.put(b, "value", value);
             Bundle reply = c.getContentResolver().call(ConfigProvider.URI, ConfigProvider.METHOD_PREPARE_EDIT, key, b);
             PendingIntent command = reply == null ? null : reply.getParcelable("command");
             if (command == null) throw new IllegalStateException("No edit command");
             command.send();
-        } catch (Throwable e) { Log.w("FocusPenSettings", "Edit failed", e); Toast.makeText(c, "设置未保存，请重试", Toast.LENGTH_SHORT).show(); }
+            return true;
+        } catch (Throwable e) { Log.w("FocusPenSettings", "Edit failed", e); Toast.makeText(c, "设置未保存，请重试", Toast.LENGTH_SHORT).show(); return false; }
     }
 
     private static Object preference(Context c, String cls, String key, String title, String summary) throws Exception {
