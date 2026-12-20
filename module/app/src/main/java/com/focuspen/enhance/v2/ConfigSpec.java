@@ -12,6 +12,9 @@ final class ConfigSpec {
     static final String SCREEN_OFF_TARGET = "screenOffTarget";
     static final String LASER_ACTIVATION = "laserActivation";
     static final String MOUSE_SPEED = "mouseSpeed", MOUSE_LEFT = "mouseLeft", MOUSE_RIGHT = "mouseRight";
+    static final String MOUSE_CURSOR_SIZE = "mouseCursorSize";
+    static final String UU_PEN_AXIS_FIX = "uuPenAxisFix";
+    static final int CURSOR_SIZE_DEFAULT = 18, CURSOR_SIZE_MIN = 8, CURSOR_SIZE_MAX = 30;
     static final String MOUSE_FOCUS_SINGLE = "mouseFocusSingle", MOUSE_FOCUS_DOUBLE = "mouseFocusDouble", MOUSE_FOCUS_HOLD = "mouseFocusHold"; static final String MOUSE_FOCUS_TRIPLE = "mouseFocusTriple";
     static final String MOUSE_ACCEL = "mouseAccel", MOUSE_ACCEL_MIN = "mouseAccelMin", MOUSE_ACCEL_MAX = "mouseAccelMax";
     static final String[] PRO_GESTURES = {"proPinch", "proDouble", "proSlideUp", "proSlideDown"};
@@ -35,6 +38,8 @@ final class ConfigSpec {
         v.put(PROFILES, AppProfiles.EMPTY); v.put(SCREEN_OFF, false);
         v.put(SCREEN_OFF_TARGET, "note"); v.put(LASER_ACTIVATION, "hold");
         v.put(MOUSE_SPEED, 70); v.put(MOUSE_LEFT, "touch"); v.put(MOUSE_RIGHT, "back");
+        v.put(MOUSE_CURSOR_SIZE, CURSOR_SIZE_DEFAULT);
+        v.put(UU_PEN_AXIS_FIX, false);
         v.put(MOUSE_FOCUS_SINGLE, "none"); v.put(MOUSE_FOCUS_DOUBLE, "wheel"); v.put(MOUSE_FOCUS_HOLD, "exitMouse"); v.put(MOUSE_FOCUS_TRIPLE, "wheel");
         v.put(MOUSE_ACCEL, true); v.put(MOUSE_ACCEL_MIN, 55); v.put(MOUSE_ACCEL_MAX, 260);
         for(int i=0;i<ProBindings.KEYS.length;i++)v.put(ProBindings.KEYS[i],ProBindings.DEFAULTS[i]);
@@ -46,6 +51,9 @@ final class ConfigSpec {
         v.put(PRO_GESTURES[2], "up"); v.put(PRO_GESTURES[3], "down");
         v.put(buttonKey(3, false), "native"); v.put(buttonKey(3, true), "native");
         DEFAULTS = Collections.unmodifiableMap(v);
+    }
+    static boolean hasLegacyDefault(String key) {
+        return MOUSE_CURSOR_SIZE.equals(key) || UU_PEN_AXIS_FIX.equals(key);
     }
     static void validate(String key, Object value) {
         Object expected = DEFAULTS.get(key);
@@ -68,6 +76,8 @@ final class ConfigSpec {
             throw new IllegalArgumentException("Unknown laser activation");
         if (MOUSE_SPEED.equals(key) && ((Integer) value < 10 || (Integer) value > 150))
             throw new IllegalArgumentException("Mouse speed must be between 10 and 150 percent");
+        if (MOUSE_CURSOR_SIZE.equals(key) && ((Integer)value < CURSOR_SIZE_MIN || (Integer)value > CURSOR_SIZE_MAX))
+            throw new IllegalArgumentException("Cursor size is out of range");
         if (MOUSE_LEFT.equals(key) && !"touch".equals(value) && !"left".equals(value))
             throw new IllegalArgumentException("Unknown mouse left mode");
         if (MOUSE_RIGHT.equals(key) && !"back".equals(value) && !"right".equals(value))

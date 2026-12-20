@@ -39,7 +39,10 @@ final class SettingsHooks {
         if (installed) return;
         HyperOsCompatibility.requireSupported();
         loader = cl; config = client;
-        Class<?> main = cl.loadClass("t2.A"), child = cl.loadClass("t2.Y");
+        Class<?> mainActivity = cl.loadClass("com.miui.miinput.stylus.KeyBoardAndStylusSettingsActivity");
+        Class<?> childActivity = cl.loadClass(SUBPAGE);
+        Class<?> main = stylusTab(mainActivity);
+        Class<?> child = pinchFragment(childActivity, cl);
         // Fail before installing if this build's primitive signatures do not match.
         Class<?> pref = cl.loadClass("androidx.preference.Preference");
         cl.loadClass("androidx.preference.PreferenceGroup").getDeclaredMethod("g", pref);
@@ -84,10 +87,13 @@ final class SettingsHooks {
                 list.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->list.post(fit));list.post(fit);
             }
         });
-        hookNavigation(cl.loadClass(SUBPAGE));
-        hookOfficialGuide(cl);
-        hookWelcomeGuide(cl);
-        hookGuideViews(cl);
+        hookNavigation(childActivity);
+        try { hookOfficialGuide(cl); }
+        catch (Exception | LinkageError failure) { Log.w("FocusPenSettings", "Official guide hook unavailable", failure); }
+        try { hookWelcomeGuide(cl); }
+        catch (Exception | LinkageError failure) { Log.w("FocusPenSettings", "Welcome guide hook unavailable", failure); }
+        try { hookGuideViews(cl); }
+        catch (Exception | LinkageError failure) { Log.w("FocusPenSettings", "Preference styling hook unavailable", failure); }
         context.getContentResolver().registerContentObserver(ConfigProvider.UI_URI,false,
                 new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
                     @Override public void onChange(boolean selfChange) {
@@ -109,7 +115,61 @@ final class SettingsHooks {
         }
     }
 
+    private static Class<?> stylusTab(Class<?> activity) throws ReflectiveOperationException {
+        for (java.lang.reflect.Field field : activity.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType() != Class[].class)
+                continue;
+            field.setAccessible(true);
+            Class<?>[] tabs = (Class<?>[]) field.get(null);
+            if (tabs != null && tabs.length == 2 && hasPreferenceScreen(tabs[0])) return tabs[0];
+        }
+        throw new NoSuchFieldException("Stylus settings tab not found");
+    }
+
+    private static Class<?> pinchFragment(Class<?> activity, ClassLoader cl) throws ReflectiveOperationException {
+        for (java.lang.reflect.Field field : activity.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType() != String.class)
+                continue;
+            field.setAccessible(true);
+            String name = (String) field.get(null);
+            if (name == null) continue;
+            try {
+                Class<?> fragment = Class.forName(name, false, cl);
+                if (hasPreferenceScreen(fragment)) return fragment;
+            } catch (ClassNotFoundException ignored) { }
+        }
+        throw new NoSuchFieldException("Stylus pinch settings fragment not found");
+    }
+
+    private static boolean hasPreferenceScreen(Class<?> type) {
+        try {
+            type.getMethod("getPreferenceScreen");
+            return true;
+        } catch (NoSuchMethodException ignored) {
+            return false;
+        }
+    }
+
     private static void hookGuideViews(ClassLoader cl) throws Exception {
+        try {
+            hookGroupDecoration(cl);
+        } catch (Exception | LinkageError failure) {
+            Log.w("FocusPenSettings", "Group decoration hook unavailable", failure);
+        }
+        Class<?> holder = cl.loadClass("androidx.preference.G");
+        register(cl.loadClass("com.miui.widget.SpeedSeekBarPreference"), "onBindViewHolder", holder, new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                String key = (String) call(p.thisObject, "getKey");
+                if (key != null && key.startsWith(PREFIX)) {
+                    Context c = ((android.view.View)XposedHelpers.getObjectField(p.args[0], "itemView")).getContext();
+                    SettingsSlider.bind(p.thisObject, p.args[0], value -> edit(c, key.substring(PREFIX.length()), value));
+                }
+            }
+        });
+        hookPreferenceRows(cl, holder);
+    }
+
+    private static void hookGroupDecoration(ClassLoader cl) throws Exception {
         register(cl.loadClass("miuix.preference.v"),"f",android.graphics.Canvas.class,
                 cl.loadClass("androidx.recyclerview.widget.RecyclerView"),cl.loadClass("androidx.recyclerview.widget.F"),new XC_MethodHook(){
             @Override protected void beforeHookedMethod(MethodHookParam p){
@@ -120,7 +180,9 @@ final class SettingsHooks {
                 MenuPickerViews.endGroupDraw((Map<android.view.View,Float>)p.getObjectExtra("focuspen.cardOffsets"));
             }
         });
-        Class<?> holder = cl.loadClass("androidx.preference.G");
+    }
+
+    private static void hookPreferenceRows(ClassLoader cl, Class<?> holder) throws Exception {
         register(cl.loadClass("androidx.preference.Preference"), "onBindViewHolder", holder, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 String key = (String) call(p.thisObject, "getKey");
@@ -130,15 +192,6 @@ final class SettingsHooks {
                         ||key.startsWith(PREFIX+"nav.profile:")));
                 if (key != null && key.startsWith(PREFIX + "guide.card."))
                     GuideNative.card(p.thisObject, p.args[0], Integer.parseInt(key.substring(key.lastIndexOf('.') + 1)));
-            }
-        });
-        register(cl.loadClass("com.miui.widget.SpeedSeekBarPreference"), "onBindViewHolder", holder, new XC_MethodHook() {
-            @Override protected void afterHookedMethod(MethodHookParam p) {
-                String key = (String) call(p.thisObject, "getKey");
-                if (key != null && key.startsWith(PREFIX)) {
-                    Context c = ((android.view.View)XposedHelpers.getObjectField(p.args[0], "itemView")).getContext();
-                    SettingsSlider.bind(p.thisObject, p.args[0], value -> edit(c, key.substring(PREFIX.length()), value));
-                }
             }
         });
         register(cl.loadClass("miuix.preference.CheckBoxPreference"),"onBindViewHolder",holder,new XC_MethodHook(){
@@ -316,7 +369,7 @@ final class SettingsHooks {
         Object guide = call(fragment, "findPreference", "guide");
         Object effects = call(fragment, "findPreference", "stylus_effects_settings");
         Object officialFunctions = call(fragment, "findPreference", "stylus_function_settings");
-        if (screen == null || guide == null || effects == null || call(fragment, "findPreference", PREFIX + "category") != null) return;
+        if (screen == null || call(fragment, "findPreference", PREFIX + "category") != null) return;
         Context c = (Context) call(fragment, "requireContext");
         Binding binding = new Binding(c);
         binding.updates.add(s->applyMainPreview(fragment,c));
@@ -346,14 +399,17 @@ final class SettingsHooks {
         }
         binding.updates.add(s -> call(ring, "h", s.available ? "添加常用功能与应用" : "配置暂不可用"));
         binding.updates.add(s -> {
-            call(effects, "setEnabled", true);
+            if (effects != null) call(effects, "setEnabled", true);
             if (officialFunctions != null) call(officialFunctions, "setEnabled", true);
         });
-        int order = (Integer) call(guide, "getOrder");
+        int order = guide == null ? Integer.MAX_VALUE : (Integer) call(guide, "getOrder");
         Map<Object, Integer> shifted = new LinkedHashMap<>();
         for (String key : new String[]{"guide", "function"}) {
             Object item = call(fragment, "findPreference", key);
-            if (item != null) shifted.put(item, (Integer) call(item, "getOrder"));
+            if (guide != null && item != null) {
+                int itemOrder = (Integer) call(item, "getOrder");
+                if (itemOrder < Integer.MAX_VALUE) shifted.put(item, itemOrder);
+            }
         }
         try {
             for (Map.Entry<Object, Integer> e : shifted.entrySet()) call(e.getKey(), "setOrder", e.getValue() + 1);
@@ -456,6 +512,10 @@ final class SettingsHooks {
                             });
                             information(c,mouseGroup,"focus.mouse.buttons","点击与拖动","速记键默认为触摸指针（按住移动等于手指拖动，评论区可滑动，与手指一致支持边缘返回和底部小白条），截图键默认为返回键；均可在下方切换为鼠标左右键。切换应用、窗口、状态栏或解锁时保持鼠标模式，息屏时退出。");
                             slider(b, mouseGroup, ConfigSpec.MOUSE_SPEED, "鼠标指针速度（焦点笔控制光标）", 10, 150, 5);
+                            slider(b, mouseGroup, ConfigSpec.MOUSE_CURSOR_SIZE, "光标大小（dp）",
+                                    ConfigSpec.CURSOR_SIZE_MIN, ConfigSpec.CURSOR_SIZE_MAX, 1);
+                            toggle(b, mouseGroup, ConfigSpec.UU_PEN_AXIS_FIX, "UU 远程轴向补偿",
+                                    "电脑端光标左右和上下互换时开启，仅转换 UU 捕获到的焦点笔鼠标位移");
                             toggle(b, mouseGroup, ConfigSpec.MOUSE_ACCEL, "动态指针速度", "根据移动快慢实时变速：慢速按下方精细速度执行，快速滑动最高到下方快速上限，兼顾快速移动与精细操作");
                             slider(b, mouseGroup, ConfigSpec.MOUSE_ACCEL_MIN, "动态速度 · 精细速度（%）", 20, 100, 5);
                             slider(b, mouseGroup, ConfigSpec.MOUSE_ACCEL_MAX, "动态速度 · 快速上限（%）", 100, 500, 10);

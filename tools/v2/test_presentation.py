@@ -62,6 +62,15 @@ public final class Intent {
  public Intent addFlags(int value){return this;}
 }
 """,
+    "android/graphics/PointF.java": """package android.graphics;
+public final class PointF {public final float x,y;public PointF(float x,float y){this.x=x;this.y=y;}}
+""",
+    "android/graphics/Bitmap.java": """package android.graphics;
+public final class Bitmap {
+ public enum Config {ARGB_8888}
+ public static Bitmap createBitmap(int w,int h,Config c){return new Bitmap();}
+}
+""",
     "android/graphics/Rect.java": """package android.graphics;
 public final class Rect {
  public int left,top,right,bottom;
@@ -78,12 +87,23 @@ public final class Log {
  public static int e(String tag,String message,Throwable error){return 0;}
 }
 """,
+    "android/view/Display.java": """package android.view;
+public final class Display {public static final int DEFAULT_DISPLAY=0;}
+""",
+    "android/view/Surface.java": """package android.view;
+public final class Surface {
+ public static final int ROTATION_0=0,ROTATION_90=1,ROTATION_180=2,ROTATION_270=3;
+}
+""",
     "android/view/InputDevice.java": """package android.view;
 public final class InputDevice {public static InputDevice getDevice(int id){return new InputDevice();}}
 """,
+    "android/view/PointerIcon.java": """package android.view;
+public final class PointerIcon {}
+""",
     "android/view/KeyEvent.java": """package android.view;
 public final class KeyEvent {
- public static final int ACTION_DOWN=0,ACTION_UP=1;
+ public static final int ACTION_DOWN=0,ACTION_UP=1,KEYCODE_HOME=3,KEYCODE_BACK=4,KEYCODE_APP_SWITCH=187;
  private final int device,key,action,repeat;private final long down,event;private final boolean canceled;
  public KeyEvent(int device,int key,long down,long event,int action,int repeat,boolean canceled){
   this.device=device;this.key=key;this.down=down;this.event=event;this.action=action;this.repeat=repeat;this.canceled=canceled;
@@ -98,34 +118,54 @@ public final class KeyEvent {
 public final class XposedHelpers {
  public static Object getObjectField(Object target,String field){try{var f=target.getClass().getField(field);return f.get(target);}catch(Exception e){throw new RuntimeException(e);}}
  public static int getIntField(Object target,String field){return (Integer)getObjectField(target,field);}
+ public static Object getStaticObjectField(Class<?> target,String field){return null;}
  public static Object callStaticMethod(Class<?> target,String method,Object...args){return new Object();}
  public static Object callMethod(Object target,String method,Object...args){return null;}
 }
 """,
     "com/focuspen/enhance/v2/ConfigSpec.java": """package com.focuspen.enhance.v2;
-final class ConfigSpec {static final String KEYS="keys",LASER_ACTIVATION="laserActivation";}
+final class ConfigSpec {
+ static final String KEYS="keys",LASER_ACTIVATION="laserActivation",MOUSE_FOCUS_SINGLE="single",
+ MOUSE_FOCUS_DOUBLE="double",MOUSE_FOCUS_HOLD="hold",MOUSE_CURSOR_SIZE="mouseCursorSize";
+}
 """,
     "com/focuspen/enhance/v2/ConfigSnapshot.java": """package com.focuspen.enhance.v2;
 final class ConfigSnapshot {
  final String activation;ConfigSnapshot(String value){activation=value;}
  boolean inputActionsReady(){return true;}boolean flag(String key){return true;}
  int longPressMs(){return 200;}int doublePressMs(){return 280;}
- String text(String key){return activation;}
+ int number(String key){return 14;}
+ String text(String key){
+  if(key.equals(ConfigSpec.MOUSE_FOCUS_DOUBLE))return "exitMouse";
+  return key.equals(ConfigSpec.LASER_ACTIVATION)?activation:"none";
+ }
 }
 """,
     "com/focuspen/enhance/v2/ConfigClient.java": """package com.focuspen.enhance.v2;
 final class ConfigClient {ConfigSnapshot snapshot;ConfigClient(ConfigSnapshot value){snapshot=value;}
+ void add(java.util.function.Consumer<ConfigSnapshot> listener){listener.accept(snapshot);}
  ConfigSnapshot get(){return snapshot;}}
 """,
     "com/focuspen/enhance/v2/SystemMouseDevice.java": """package com.focuspen.enhance.v2;
 class SystemMouseDevice {SystemMouseDevice(ClassLoader loader,int display){} }
+""",
+    "com/focuspen/enhance/v2/PenMotionConnection.java": """package com.focuspen.enhance.v2;
+final class PenMotionConnection {PenMotionConnection(android.content.Context context,ConfigClient config){}}
 """,
     "com/focuspen/enhance/v2/PenMouse.java": """package com.focuspen.enhance.v2;
 import android.os.Handler;import android.view.KeyEvent;import java.util.function.BooleanSupplier;
 final class PenMouse {
  interface Opener {SystemMouseDevice open(int source) throws Exception;}
  static int enters,exits,contexts;static boolean active;
- PenMouse(Handler worker,Opener opener,BooleanSupplier allowed,Runnable stopped){}
+ interface CursorObserver {
+  void moved(float dx,float dy);void synced(float x,float y);
+  default void buttonsChanged(boolean pressed,boolean dragging){}
+ }
+ PenMouse(Handler worker,Opener opener,BooleanSupplier allowed,Runnable stopped,
+          android.content.Context context,java.util.function.Supplier<ConfigSnapshot> config){}
+ static void observe(CursorObserver observer){}
+ static void dragCursor(){}static boolean wheelActive(){return false;}static void toggleWheel(){}
+ static boolean keyTap(int key){return true;}
  static void enter(int device){enters++;active=true;}static void exit(){exits++;active=false;}
  static void contextChanged(){contexts++;}static void relative(float dx,float dy){}
  static void reset(){enters=exits=contexts=0;active=false;}
@@ -140,6 +180,9 @@ final class PortedPresentationWindow {
  PortedPresentationWindow(Context context,LongConsumer stored){this.stored=stored;latest=this;}
  void render(PresentationState.Snapshot state){new Handler(Looper.MAIN).post(()->{snapshot=state;log.add("mode:"+state.mode());});}
  void setColor(int color){new Handler(Looper.MAIN).post(()->log.add("color:"+color));}
+ void setArrowCursorEnabled(boolean enabled){}
+ void setCursorButtons(boolean pressed,boolean dragging){}
+ void setCursorSize(int sizeDp){}
  void position(float nextX,float nextY){new Handler(Looper.MAIN).post(()->{
   valid=Float.isFinite(nextX)&&Float.isFinite(nextY)&&nextX>=0&&nextY>=0;
   if(valid){x=nextX;y=nextY;}
@@ -168,7 +211,10 @@ import android.content.*;import android.graphics.Rect;import android.os.*;import
 import java.util.*;
 public final class PresentationOwnerTest {
  static Context context;static ConfigClient config;
- public static final class Viewport {public int displayId=0;public Rect logicalFrame=new Rect(0,0,1000,800);}
+ public static final class Viewport {
+  public int displayId,orientation;
+  public Rect logicalFrame=new Rect(0,0,1000,800);
+ }
  static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
  static void worker(){Handler.drain(Looper.WORKER);}static void main(){Handler.drain(Looper.MAIN);}
  static void time(long now){SystemClock.now=now;worker();main();worker();main();}
@@ -226,6 +272,31 @@ public final class PresentationOwnerTest {
   focus(0,500,500);time(700);mode(PresentationState.Mode.IDLE);
   focus(1,500,710);mode(PresentationState.Mode.IDLE);
  }
+ static void mouseViewportRotation() throws Exception {
+  setup("hold");
+  var sink=LaserMotionBridge.sink;
+  var local=new Viewport();local.orientation=Surface.ROTATION_90;
+  var remote=new Viewport();remote.displayId=7;remote.logicalFrame=new Rect(0,0,400,600);
+  sink.displayViewports(List.of(local,remote));worker();main();
+  PenPresentation.mouseMode(3);worker();main();mode(PresentationState.Mode.MOUSE);
+  mouseMove(12,0,512,400);
+  sink.displayId(7);
+  mouseMove(0,12,524,400);
+  mouseMove(-12,0,524,412);
+  remote.orientation=Surface.ROTATION_270;
+  sink.displayViewports(List.of(local,remote));
+  mouseMove(-12,0,536,412);
+  remote.orientation=Surface.ROTATION_180;
+  sink.displayViewports(List.of(local,remote));
+  mouseMove(0,-12,548,412);
+  sink.displayId(Display.DEFAULT_DISPLAY);
+  mouseMove(0,12,548,424);
+ }
+ static void mouseMove(float dx,float dy,float expectedX,float expectedY){
+  LaserMotionBridge.sink.move(dx,dy);worker();main();
+  var cursor=PenPresentation.cursorPoint();
+  check(cursor.x==expectedX&&cursor.y==expectedY,"unexpected mouse coordinates: "+cursor.x+","+cursor.y);
+ }
  static void invalidAndScreen() throws Exception {
   setup("hold");PenPresentation.laserMode(3);worker();main();mode(PresentationState.Mode.LASER);
   check(!PortedPresentationWindow.latest.valid,"unpositioned pointer visible");
@@ -276,7 +347,7 @@ public final class PresentationOwnerTest {
   check(!state().hasInk(),"late ink callback revived clear");
  }
  public static void main(String[] args) throws Exception {
-  shortDoubleLong();idleDoubleMouse();holdAndToggle();invalidAndScreen();proDrawAndExit();inkAckOrdering();
+  shortDoubleLong();idleDoubleMouse();holdAndToggle();mouseViewportRotation();invalidAndScreen();proDrawAndExit();inkAckOrdering();
   System.out.println("Production presentation owner: PASS");
  }
 }

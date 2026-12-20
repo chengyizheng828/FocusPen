@@ -1,0 +1,170 @@
+package com.focuspen.enhance.v2;
+
+import android.content.Context;
+import android.database.ContentObserver;
+import android.graphics.Matrix;
+import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Display;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.View;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+
+/** Fixes captured pen mouse deltas as Android delivers them to UU. */
+final class UuRemotePenInput {
+    static final String PACKAGE = "com.netease.uuremote";
+    private static final Set<Long> observedSources = new HashSet<>();
+    private static boolean installed;
+    private static boolean reported;
+    private static boolean observingConfig;
+    private static volatile boolean enabled;
+    private static final Matrix[] rotations = { new Matrix(), rotation(90), rotation(180), rotation(270) };
+
+    static synchronized void install(ClassLoader loader) {
+        if (installed) return;
+        try {
+            var activityThread = XposedHelpers.findClass("android.app.ActivityThread", loader);
+            var applyTransform = XposedHelpers.findMethodExact(MotionEvent.class, "applyTransform", Matrix.class);
+            XposedHelpers.findAndHookMethod("android.view.ViewRootImpl$WindowInputEventReceiver", loader,
+                    "onInputEvent", InputEvent.class, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) throws ReflectiveOperationException {
+                    if (!(param.args[0] instanceof MotionEvent event)) return;
+                    Context app = (Context)XposedHelpers.callStaticMethod(activityThread, "currentApplication");
+                    if (app != null && !observingConfig) loadSetting(app);
+                    int action = event.getActionMasked();
+                    if (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_HOVER_MOVE) return;
+                    InputDevice device = event.getDevice();
+                    int source = event.getSource();
+                    boolean pen = isPen(device);
+                    long key = ((long)event.getDeviceId() << 32) | (source & 0xffffffffL);
+                    if (observedSources.add(key)) {
+                        Log.i("FocusPenRemote", "UU Android input id=" + event.getDeviceId()
+                                + " source=0x" + Integer.toHexString(source)
+                                + " tool=" + event.getToolType(0) + " pen=" + pen);
+                    }
+                    if (!enabled) return;
+                    boolean stylusHover = action == MotionEvent.ACTION_HOVER_MOVE
+                            && event.isFromSource(InputDevice.SOURCE_STYLUS)
+                            && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
+                    if (!stylusHover) return;
+                    DisplayManager manager = app == null ? null : app.getSystemService(DisplayManager.class);
+                    Display display = manager == null ? null : manager.getDisplay(Display.DEFAULT_DISPLAY);
+                    int rotation = display == null ? Surface.ROTATION_0 : display.getRotation();
+                    if (rotation <= Surface.ROTATION_0 || rotation >= rotations.length) return;
+                    Object root = XposedHelpers.getObjectField(param.thisObject, "this$0");
+                    View view = (View)XposedHelpers.callMethod(root, "getView");
+                    if (view == null || !view.hasPointerCapture()) return;
+                    int width = view.getWidth(), height = view.getHeight();
+                    if (width <= 0 || height <= 0) return;
+                    event.transform(hoverRotation(rotation, width, height));
+                    if (!reported) {
+                        reported = true;
+                        XposedBridge.log("FocusPen corrected UU Android pen input, rotation=" + rotation
+                                + " source=0x" + Integer.toHexString(source));
+                    }
+                }
+            });
+            XposedHelpers.findAndHookMethod("M5.c", loader, "c", MotionEvent.class, new XC_MethodHook() {
+                private static final String COPY = "focuspen.uu.relativeCopy";
+                private boolean loggedCorrection;
+                @Override protected void beforeHookedMethod(MethodHookParam param) throws ReflectiveOperationException {
+                    MotionEvent event = (MotionEvent)param.args[0];
+                    if (!event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE) || !isPen(event.getDevice())) return;
+                    int action = event.getActionMasked();
+                    if (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_HOVER_MOVE) return;
+                    Context app = (Context)XposedHelpers.callStaticMethod(activityThread, "currentApplication");
+                    if (app == null) return;
+                    if (!observingConfig) loadSetting(app);
+                    if (!enabled) return;
+                    DisplayManager manager = app.getSystemService(DisplayManager.class);
+                    Display display = manager == null ? null : manager.getDisplay(Display.DEFAULT_DISPLAY);
+                    int rotation = display == null ? Surface.ROTATION_0 : display.getRotation();
+                    if (rotation <= Surface.ROTATION_0 || rotation >= rotations.length) return;
+                    MotionEvent copy = MotionEvent.obtain(event);
+                    try {
+                        // Temporarily use a source that allows coordinate transforms.
+                        copy.setSource(InputDevice.SOURCE_TRACKBALL);
+                        applyTransform.invoke(copy, rotations[rotation]);
+                        copy.setSource(event.getSource());
+                    } catch (ReflectiveOperationException | RuntimeException failure) {
+                        copy.recycle();
+                        throw failure;
+                    }
+                    param.setObjectExtra(COPY, copy);
+                    param.args[0] = copy;
+                    if (!loggedCorrection) {
+                        loggedCorrection = true;
+                        Log.i("FocusPenRemote", "Corrected pen movement in UU relative mouse handler");
+                    }
+                }
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.getObjectExtra(COPY) instanceof MotionEvent copy) copy.recycle();
+                }
+            });
+            installed = true;
+            XposedBridge.log("FocusPen UU Android input hook ready");
+        } catch (RuntimeException | LinkageError failure) {
+            Log.w("FocusPenRemote", "UU Android input hook unavailable", failure);
+        }
+    }
+
+    private static boolean isPen(InputDevice device) {
+        return device != null && ("Xiaomi Focus Pen Mouse".equals(device.getName())
+                || device.getVendorId() == 0x22 && device.getProductId() == 0x4d80);
+    }
+
+    private static void loadSetting(Context app) {
+        observingConfig = true;
+        Runnable refresh = () -> CompletableFuture.runAsync(() -> {
+            try {
+                var result = app.getContentResolver().call(ConfigProvider.URI, ConfigProvider.METHOD_UU_AXIS_FIX,
+                        null, null);
+                enabled = result != null && result.getBoolean(ConfigSpec.UU_PEN_AXIS_FIX, false);
+            } catch (RuntimeException failure) {
+                enabled = false;
+                Log.w("FocusPenRemote", "Cannot read the UU pen axis switch", failure);
+            }
+        });
+        try {
+            app.getContentResolver().registerContentObserver(ConfigProvider.URI, false,
+                    new ContentObserver(new Handler(Looper.getMainLooper())) {
+                        @Override public void onChange(boolean selfChange) { refresh.run(); }
+                    });
+        } catch (RuntimeException failure) {
+            Log.w("FocusPenRemote", "Cannot observe the UU pen axis switch", failure);
+        }
+        refresh.run();
+    }
+
+    private static Matrix rotation(int degrees) {
+        Matrix matrix = new Matrix();
+        matrix.setRotate(degrees);
+        return matrix;
+    }
+
+    private static Matrix hoverRotation(int rotation, float width, float height) {
+        Matrix transform = new Matrix();
+        switch (rotation) {
+            case Surface.ROTATION_90 -> transform.setValues(new float[]{
+                    0, -width / height, width, height / width, 0, 0, 0, 0, 1});
+            case Surface.ROTATION_180 -> transform.setValues(new float[]{
+                    -1, 0, width, 0, -1, height, 0, 0, 1});
+            case Surface.ROTATION_270 -> transform.setValues(new float[]{
+                    0, width / height, 0, -height / width, 0, height, 0, 0, 1});
+            default -> { }
+        }
+        return transform;
+    }
+
+    private UuRemotePenInput() { }
+}

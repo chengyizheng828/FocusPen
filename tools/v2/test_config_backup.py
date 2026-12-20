@@ -6,7 +6,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 out = root / "work/v2/config-backup-test"
-gson = Path("/home/wonders/tools/gradle-8.9/lib/gson-2.10.jar")
+gson = Path(os.environ.get("GSON_JAR", "/home/wonders/tools/gradle-8.9/lib/gson-2.10.jar"))
 sources = {
     "android/os/Bundle.java": """package android.os;
 public class Bundle {
@@ -76,8 +76,11 @@ public class ConfigBackupTest {
  }
  public static void main(String[] args) throws Exception {
   JSONObject current=settings(false);
-  Map<String,Object> currentValues=ConfigBackup.decode(backup(15,current));
-  check(currentValues.equals(ConfigSpec.DEFAULTS),"schema 15 roundtrip changed settings");
+  Map<String,Object> currentValues=ConfigBackup.decode(backup(ConfigSpec.SCHEMA,current));
+  check(currentValues.equals(ConfigSpec.DEFAULTS),"roundtrip changed settings");
+  current.remove(ConfigSpec.MOUSE_CURSOR_SIZE);
+  check(ConfigBackup.decode(backup(ConfigSpec.SCHEMA,current)).get(ConfigSpec.MOUSE_CURSOR_SIZE)
+    .equals(ConfigSpec.CURSOR_SIZE_DEFAULT),"old backup did not receive the cursor size default");
   JSONObject legacy=settings(true);legacy.put("button1Short","note");
   Map<String,Object> migrated=ConfigBackup.decode(backup(14,legacy));
   check(migrated.keySet().equals(ConfigSpec.DEFAULTS.keySet())
@@ -102,10 +105,10 @@ public class ConfigBackupTest {
   legacy=settings(true);legacy.put(ConfigSpec.LONG_PRESS,"200");reject(backup(14,legacy));
   legacy=settings(true);legacy.put("button1Short","invalid");reject(backup(14,legacy));
   current=settings(false);current.put(ConfigSpec.TIMING,237);
-  check(ConfigBackup.decode(backup(15,current)).get(ConfigSpec.TIMING).equals(237),"continuous timing backup");
-  current.put(ConfigSpec.TIMING,401);reject(backup(15,current));
-  reject(backup(13,settings(true)));reject(backup(16,settings(false)));
-  System.out.println("ConfigBackup schema 14 migration and strict schema 15 decode: PASS");
+  check(ConfigBackup.decode(backup(ConfigSpec.SCHEMA,current)).get(ConfigSpec.TIMING).equals(237),"continuous timing backup");
+  current.put(ConfigSpec.TIMING,401);reject(backup(ConfigSpec.SCHEMA,current));
+  reject(backup(13,settings(true)));reject(backup(ConfigSpec.SCHEMA+1,settings(false)));
+  System.out.println("ConfigBackup migration and strict decode: PASS");
  }
 }""",
 }
@@ -120,4 +123,4 @@ for name in ("ConfigBackup", "ConfigSpec", "ProBindings", "AppProfiles", "RingCo
     files.append(str(root / f"module/app/src/main/java/com/focuspen/enhance/v2/{name}.java"))
 jdk = Path(os.environ.get("JAVA_HOME", "/usr/lib/jvm/java-21-openjdk-amd64")) / "bin"
 subprocess.run([str(jdk / "javac"), "-cp", str(gson), "-d", str(out), *files], check=True)
-subprocess.run([str(jdk / "java"), "-cp", f"{out}:{gson}", "com.focuspen.enhance.v2.ConfigBackupTest"], check=True)
+subprocess.run([str(jdk / "java"), "-cp", os.pathsep.join(map(str, (out, gson))), "com.focuspen.enhance.v2.ConfigBackupTest"], check=True)

@@ -99,6 +99,16 @@ public final class PortedPresentationWindow implements AutoCloseable {
         });
     }
 
+    void setCursorSize(int sizeDp) {
+        submit(() -> view.setCursorSize(sizeDp));
+    }
+
+    void setCursorButtons(boolean pressed, boolean dragging) {
+        submit(() -> {
+            if (mode == PresentationState.Mode.MOUSE) view.setCursorButtons(pressed, dragging);
+        });
+    }
+
     /** Consecutive motion samples coalesce; render/color/clear calls remain ordering barriers. */
     public void position(float x, float y) {
         synchronized (queueLock) {

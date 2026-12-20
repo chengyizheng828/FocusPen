@@ -44,7 +44,20 @@ android {
     }
 }
 
+val compileCompositionSamplingApi by tasks.registering(JavaCompile::class) {
+    source("src/compileOnly/java")
+    classpath = files(provider { android.bootClasspath })
+    options.release.set(17)
+    destinationDirectory.set(layout.buildDirectory.dir("composition-sampling-api"))
+}
+
+val compositionSamplingApi by tasks.registering(Jar::class) {
+    from(compileCompositionSamplingApi.flatMap { it.destinationDirectory })
+    archiveBaseName.set("composition-sampling-api")
+}
+
 dependencies {
+    compileOnly(files(compositionSamplingApi))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.4")
     implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.4")

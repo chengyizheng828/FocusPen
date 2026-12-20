@@ -16,7 +16,10 @@ final class ConfigSnapshot {
     static ConfigSnapshot parse(Bundle b) {
         if (b == null || b.getInt("schemaVersion", -1) != ConfigSpec.SCHEMA || b.getLong("revision", -1) < 0)
             throw new IllegalArgumentException("Unsupported or missing configuration");
-        for (String key : ConfigSpec.DEFAULTS.keySet()) ConfigSpec.validate(key, b.get(key));
+        for (String key : ConfigSpec.DEFAULTS.keySet()) {
+            if (ConfigSpec.hasLegacyDefault(key) && !b.containsKey(key)) continue;
+            ConfigSpec.validate(key, b.get(key));
+        }
         return new ConfigSnapshot(true, b.getLong("revision"), b);
     }
     /**

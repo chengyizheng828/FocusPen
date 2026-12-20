@@ -52,7 +52,9 @@ final class ConfigStore {
         Bundle b = new Bundle();
         Map<String, ?> all = p.getAll();
         for (String key : ConfigSpec.DEFAULTS.keySet()) {
-            Object v = all.get(key); ConfigSpec.validate(key, v); put(b, key, v);
+            Object v = ConfigSpec.hasLegacyDefault(key) && !all.containsKey(key)
+                    ? ConfigSpec.DEFAULTS.get(key) : all.get(key);
+            ConfigSpec.validate(key, v); put(b, key, v);
         }
         b.putInt("schemaVersion", ConfigSpec.SCHEMA); b.putLong("revision", p.getLong("revision", 0));
         b.putString("ver", BuildConfig.VERSION_NAME);

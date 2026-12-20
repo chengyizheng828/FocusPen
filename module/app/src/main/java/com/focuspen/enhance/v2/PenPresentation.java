@@ -7,8 +7,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.Surface;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,7 @@ final class PenPresentation {
     private int displayId;
     private List<?> viewports=List.of();
     private Rect frame=new Rect();
+    private int mouseRotation;
     private float x=Float.NaN,y=Float.NaN;
     private boolean arrowCursor;
     private final Runnable tick=()->{
@@ -90,15 +93,19 @@ final class PenPresentation {
             if(o.snapshot.mode()==PresentationState.Mode.MOUSE)o.apply(o.state.reset());
         }),context,config::get);
         PenMouse.observe(new PenMouse.CursorObserver(){
-            public void moved(float dx,float dy){o.arrowDelta(dx,dy);}
+            public void moved(float dx,float dy){o.arrowDelta(dx,dy,false);}
             public void synced(float px,float py){o.arrowSync(px,py);}
+            public void buttonsChanged(boolean pressed,boolean dragging){
+                o.submit(()->{if(o.window!=null)o.window.setCursorButtons(pressed,dragging);});
+            }
         });
+        config.add(s->o.submit(()->{if(o.window!=null)o.window.setCursorSize(s.number(ConfigSpec.MOUSE_CURSOR_SIZE));}));
         new Handler(Looper.getMainLooper()).post(()->{
             try {
                 PortedPresentationWindow created=new PortedPresentationWindow(context,epoch->o.submit(()->{
                     if(epoch==o.inkEpoch){o.state.inkStored();o.snapshot=o.state.snapshot();}
                 }));
-                o.submit(()->{o.window=created;o.render();});
+                o.submit(()->{o.window=created;created.setCursorSize(config.get().number(ConfigSpec.MOUSE_CURSOR_SIZE));o.render();});
             } catch(Throwable failure){Log.e("FocusPenPresentation","Ported window unavailable",failure);o.submit(o::resetNow);}
         });
     }
@@ -213,11 +220,15 @@ final class PenPresentation {
         }
     }
     private void apply(PresentationState.Result result){
-        snapshot=result.snapshot();
+        synchronized(positionLock){
+            boolean wasMouse=snapshot.mode()==PresentationState.Mode.MOUSE;
+            snapshot=result.snapshot();
+            if(wasMouse!=(snapshot.mode()==PresentationState.Mode.MOUSE))updateViewport();
+        }
         for(PresentationState.Effect effect:result.effects())switch(effect.kind()){
             case CLEAR_INK -> {inkEpoch++;if(window!=null)window.clearInk(inkEpoch);}
             case START_MOUSE -> {
-                // 单光标方案：不创建系统虚拟鼠标，自绘箭头即唯一光标。
+                // 单光标方案：不创建系统虚拟鼠标，只显示自绘光标。
                 PenMouse.enter(-1);
                 arrowCursor=true;
                 synchronized(positionLock){
@@ -286,14 +297,20 @@ final class PenPresentation {
             XposedHelpers.callMethod(service,"setCustomPointerIcon",new Object[]{null});
         }catch(Throwable ignored){}
     }
-    private void arrowDelta(float dx,float dy){
+    private void arrowDelta(float dx,float dy,boolean fromRom){
         if(!arrowCursor)return;
         if(PenMouse.wheelActive())return;
         if(!Float.isFinite(dx)||!Float.isFinite(dy))return;
         synchronized(positionLock){
             if(frame.isEmpty())return;
             if(!Float.isFinite(x)||!Float.isFinite(y)){x=frame.exactCenterX();y=frame.exactCenterY();}
-            position(x+dx,y+dy);
+            // Convert only the ROM pointer display's deltas to the tablet overlay's axes.
+            switch(fromRom?mouseRotation:Surface.ROTATION_0){
+                case Surface.ROTATION_90 -> position(x+dy,y-dx);
+                case Surface.ROTATION_180 -> position(x-dx,y-dy);
+                case Surface.ROTATION_270 -> position(x-dy,y+dx);
+                default -> position(x+dx,y+dy);
+            }
         }
         PenMouse.dragCursor();
     }
@@ -307,7 +324,7 @@ final class PenPresentation {
     }
     private void motion(float dx,float dy){
         if(!Float.isFinite(dx)||!Float.isFinite(dy))return;
-        if(snapshot.mode()==PresentationState.Mode.MOUSE){arrowDelta(dx,dy);return;}
+        if(snapshot.mode()==PresentationState.Mode.MOUSE){arrowDelta(dx,dy,true);return;}
         synchronized(positionLock){
             if(frame.isEmpty())return;
             if(!Float.isFinite(x)||!Float.isFinite(y)){x=frame.exactCenterX();y=frame.exactCenterY();}
@@ -323,12 +340,19 @@ final class PenPresentation {
     }
     private void invalidatePosition(){synchronized(positionLock){x=y=Float.NaN;}submit(()->{if(window!=null)window.position(Float.NaN,Float.NaN);});}
     private void updateViewport(){
-        Rect next=null;
+        boolean mouse=snapshot.mode()==PresentationState.Mode.MOUSE;
+        Object target=null,local=null;
         for(Object viewport:viewports){
             int id=XposedHelpers.getIntField(viewport,"displayId");
-            if(id==displayId){next=new Rect((Rect)XposedHelpers.getObjectField(viewport,"logicalFrame"));break;}
+            if(id==displayId)target=viewport;
+            if(id==Display.DEFAULT_DISPLAY)local=viewport;
         }
-        if(next==null)next=new Rect();
+        Object overlay=mouse?local:target;
+        mouseRotation=mouse&&local!=null&&target!=null
+                ? Math.floorMod(XposedHelpers.getIntField(local,"orientation")
+                        -XposedHelpers.getIntField(target,"orientation"),4)
+                : Surface.ROTATION_0;
+        Rect next=overlay==null?new Rect():new Rect((Rect)XposedHelpers.getObjectField(overlay,"logicalFrame"));
         if(!frame.equals(next)){frame=next;invalidatePosition();submit(PenMouse::contextChanged);}
     }
 }

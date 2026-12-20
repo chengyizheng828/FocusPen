@@ -8,6 +8,7 @@ sources={
 'android/os/Bundle.java':'''package android.os; public class Bundle {
  private final java.util.Map<String,Object> m=new java.util.HashMap<>();
  public Bundle(){} public Bundle(Bundle b){m.putAll(b.m);} public Object get(String k){return m.get(k);}
+ public boolean containsKey(String k){return m.containsKey(k);}
  public void putString(String k,String v){m.put(k,v);} public String getString(String k,String d){return (String)m.getOrDefault(k,d);}
  public void putInt(String k,int v){m.put(k,v);} public int getInt(String k,int d){return (Integer)m.getOrDefault(k,d);}
  public void putLong(String k,long v){m.put(k,v);} public long getLong(String k){return getLong(k,0);} public long getLong(String k,long d){return (Long)m.getOrDefault(k,d);}

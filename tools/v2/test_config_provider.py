@@ -15,6 +15,7 @@ SOURCES = {
 public class Bundle extends java.util.HashMap<String,Object> {
  public void putString(String k,String v){put(k,v);}public String getString(String k,String d){return (String)getOrDefault(k,d);}
  public void putBoolean(String k,boolean v){put(k,v);}public boolean getBoolean(String k){return (Boolean)getOrDefault(k,false);}
+ public boolean getBoolean(String k,boolean d){return (Boolean)getOrDefault(k,d);}
  public void putParcelable(String k,Object v){put(k,v);}
 }""",
     "android/os/Binder.java": """package android.os;
@@ -96,11 +97,17 @@ class BootInputConfig {
     "com/focuspen/enhance/v2/ConfigStore.java": """package com.focuspen.enhance.v2;
 import android.content.Context;import android.os.Bundle;
 class ConfigStore {
- static int reads;static Bundle read(Context c){reads++;return new Bundle();}
+ static int reads;static Bundle read(Context c){
+  reads++;Bundle result=new Bundle();result.putBoolean(ConfigSpec.UU_PEN_AXIS_FIX,true);
+  result.putString("privateSetting","only for trusted hosts");return result;
+ }
  static void put(Bundle b,String key,Object value){b.put(key,value);}
 }""",
     "com/focuspen/enhance/v2/ConfigSpec.java": """package com.focuspen.enhance.v2;
-class ConfigSpec {static final String ENABLED="enabled";static void validate(String key,Object value){}}""",
+class ConfigSpec {
+ static final String ENABLED="enabled",UU_PEN_AXIS_FIX="uuPenAxisFix";
+ static void validate(String key,Object value){}
+}""",
     "com/focuspen/enhance/v2/BuildConfig.java": """package com.focuspen.enhance.v2;
 class BuildConfig {static final String APPLICATION_ID="io.github.wondersready.focuspen";}""",
     "com/focuspen/enhance/v2/RuntimeBus.java": """package com.focuspen.enhance.v2;
@@ -110,6 +117,7 @@ class RuntimeBus {
  static Bundle register(String caller,Bundle extras){registrations++;return new Bundle();}
  static Bundle status(){statusReads++;return new Bundle();}
  static boolean preview(){previews++;return true;}
+ static boolean toggleMouse(){return true;}
 }""",
     "com/focuspen/enhance/v2/ConfigCommandReceiver.java": "package com.focuspen.enhance.v2;class ConfigCommandReceiver {}",
     "com/focuspen/enhance/v2/ConfigProviderTest.java": """package com.focuspen.enhance.v2;
@@ -150,6 +158,16 @@ public class ConfigProviderTest {
   check(context.prefReads==1&&context.prefEdits==1&&PendingIntent.calls==1
     &&ConfigProvider.ACTION_COMMIT.equals(PendingIntent.lastAction),
     "unlocked UI/edit paths did not run");
+  Binder.uid=201;p.caller="com.example.untrusted";
+  denied(p,ConfigProvider.METHOD_UU_AXIS_FIX,null,null);
+  p.caller="com.netease.uuremote";
+  denied(p,ConfigProvider.METHOD_GET_CONFIG,null,null);
+  denied(p,ConfigProvider.METHOD_PREPARE_EDIT,"button1Short",edit);
+  Bundle uu=p.call(ConfigProvider.METHOD_UU_AXIS_FIX,null,null);
+  check(uu.size()==1&&uu.getBoolean(ConfigSpec.UU_PEN_AXIS_FIX),"UU can only read its switch");
+  BootInputConfig.unlocked=false;
+  check(!p.call(ConfigProvider.METHOD_UU_AXIS_FIX,null,null).getBoolean(ConfigSpec.UU_PEN_AXIS_FIX),
+    "UU switch should not open credential storage before unlock");
   System.out.println("ConfigProvider direct-boot CE isolation and host authorization: PASS");
  }
 }""",

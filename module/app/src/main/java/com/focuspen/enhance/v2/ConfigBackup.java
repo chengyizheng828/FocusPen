@@ -26,13 +26,16 @@ final class ConfigBackup {
         if (!legacy && !Integer.valueOf(ConfigSpec.SCHEMA).equals(schema))
             throw new IllegalArgumentException("备份的配置版本不兼容，当前支持版本 " + ConfigSpec.SCHEMA);
         JSONObject settings = root.getJSONObject("settings");
-        if (settings.length() != ConfigSpec.DEFAULTS.size() + (legacy ? 1 : 0)
+        long missingAdditions = ConfigSpec.DEFAULTS.keySet().stream()
+                .filter(key -> ConfigSpec.hasLegacyDefault(key) && !settings.has(key)).count();
+        if (settings.length() != ConfigSpec.DEFAULTS.size() + (legacy ? 1 : 0) - missingAdditions
                 || (legacy && settings.has(ConfigSpec.TIMING)))
             throw new IllegalArgumentException("备份包含缺失或未知的设置");
         Map<String, Object> result = new LinkedHashMap<>();
         for (String key : ConfigSpec.DEFAULTS.keySet()) {
             if (legacy && ConfigSpec.TIMING.equals(key)) continue;
-            Object value = settings.get(key);
+            Object value = ConfigSpec.hasLegacyDefault(key) && !settings.has(key)
+                    ? ConfigSpec.DEFAULTS.get(key) : settings.get(key);
             ConfigSpec.validate(key, value);
             result.put(key, value);
         }

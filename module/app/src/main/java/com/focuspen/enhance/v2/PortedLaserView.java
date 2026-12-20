@@ -1,5 +1,6 @@
 package com.focuspen.enhance.v2;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
@@ -8,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PointF;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.view.View;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +20,9 @@ public final class PortedLaserView extends View {
     public static final int MODE_LASER = 0;
     public static final int MODE_PEN = 1;
     public static final int MODE_MOUSE = 2;
+    private static final int CURSOR_ALPHA = 128;
+    private static final int CURSOR_DARK_GRAY = 38;
+    private static final int CURSOR_LIGHT_GRAY = 225;
 
     public record Style(
             float innerRadius,
@@ -64,8 +69,17 @@ public final class PortedLaserView extends View {
     private int pathColor;
     private float x;
     private float y;
-    private final float cursorScale;
-    private final Path cursorPath = new Path();
+    private float cursorRadius;
+    private final float cursorBorder;
+    private final float density;
+    private float cursorShape, cursorTone;
+    private boolean darkCursor;
+    private long pressedAt;
+    private final ValueAnimator shapeAnimator = new ValueAnimator();
+    private final ValueAnimator toneAnimator = new ValueAnimator();
+    private final Runnable restoreCursorShape = () -> animateShape(0f);
+    private CursorContrastSampler contrastSampler;
+    private boolean contrastUnavailable;
     private final Paint cursorFill = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint cursorOutline = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
 
@@ -85,21 +99,19 @@ public final class PortedLaserView extends View {
         penTail.cubicTo(25.854f, 7.389f, 25.617f, 7.636f, 24.926f, 8.328f);
         penTail.lineTo(22.4595f, 10.7945f);
         penTail.close();
-        cursorPath.moveTo(0f, 0f);
-        cursorPath.lineTo(0f, 14.5f);
-        cursorPath.lineTo(3.6f, 11.1f);
-        cursorPath.lineTo(6.7f, 17.2f);
-        cursorPath.lineTo(9.2f, 15.9f);
-        cursorPath.lineTo(6.1f, 10.1f);
-        cursorPath.lineTo(11f, 10.1f);
-        cursorPath.close();
-        cursorScale = 1.9f * context.getResources().getDisplayMetrics().density;
-        cursorFill.setStyle(Paint.Style.FILL);
-        cursorFill.setColor(0xff141414);
-        cursorOutline.setStyle(Paint.Style.STROKE);
-        cursorOutline.setStrokeWidth(2.1f);
-        cursorOutline.setStrokeJoin(Paint.Join.ROUND);
-        cursorOutline.setColor(0xffffffff);
+        density = context.getResources().getDisplayMetrics().density;
+        cursorRadius = ConfigSpec.CURSOR_SIZE_DEFAULT * density / 2f;
+        cursorBorder = density;
+        shapeAnimator.setDuration(135);
+        shapeAnimator.addUpdateListener(animator -> {
+            cursorShape = (float) animator.getAnimatedValue();
+            invalidate();
+        });
+        toneAnimator.setDuration(160);
+        toneAnimator.addUpdateListener(animator -> {
+            cursorTone = (float) animator.getAnimatedValue();
+            invalidate();
+        });
 
         innerPaint.setStyle(Paint.Style.FILL);
         outerBlurPaint.setStyle(Paint.Style.STROKE);
@@ -135,28 +147,121 @@ public final class PortedLaserView extends View {
             canvas.drawPath(penTail, penTailPaint);
             canvas.restoreToCount(save);
         } else if (mode == MODE_MOUSE) {
-            int save = canvas.save();
-            canvas.translate(x, y);
-            canvas.scale(cursorScale, cursorScale);
-            canvas.drawPath(cursorPath, cursorOutline);
-            canvas.drawPath(cursorPath, cursorFill);
-            canvas.restoreToCount(save);
+            drawCursor(canvas);
         }
+    }
+
+    private void drawCursor(Canvas canvas) {
+        int grayRange = CURSOR_LIGHT_GRAY - CURSOR_DARK_GRAY;
+        int fill = CURSOR_LIGHT_GRAY - Math.round(grayRange * cursorTone);
+        int outline = CURSOR_DARK_GRAY + Math.round(grayRange * cursorTone);
+        cursorFill.setColor(Color.argb(CURSOR_ALPHA, fill, fill, fill));
+        cursorOutline.setColor(Color.argb(CURSOR_ALPHA, outline, outline, outline));
+        float drag = Math.max(0f, cursorShape - 1f);
+        float radius = cursorRadius * (1f - 0.24f * Math.min(cursorShape, 1f) + 0.42f * drag);
+        canvas.drawCircle(x, y, radius, cursorFill);
+        cursorOutline.setStyle(Paint.Style.STROKE);
+        cursorOutline.setStrokeWidth(cursorBorder);
+        canvas.drawCircle(x, y, radius + cursorBorder * 0.5f, cursorOutline);
+        if (drag > 0f) {
+            cursorOutline.setStyle(Paint.Style.FILL);
+            cursorOutline.setAlpha(Math.round(CURSOR_ALPHA * drag));
+            canvas.drawCircle(x, y, radius * 0.62f, cursorOutline);
+            cursorFill.setAlpha(Math.round(CURSOR_ALPHA * drag));
+            canvas.drawCircle(x, y, radius * 0.29f, cursorFill);
+        }
+    }
+
+    void setCursorSize(int sizeDp) {
+        cursorRadius = sizeDp * density / 2f;
+        invalidate();
+    }
+
+    void setCursorButtons(boolean pressed, boolean dragging) {
+        if (mode != MODE_MOUSE) return;
+        removeCallbacks(restoreCursorShape);
+        if (pressed) {
+            if (!dragging) pressedAt = SystemClock.uptimeMillis();
+            animateShape(dragging ? 2f : 1f);
+        } else {
+            // A down/up pair in one input batch still gets a visible click animation.
+            postDelayed(restoreCursorShape, Math.max(0, pressedAt + 110 - SystemClock.uptimeMillis()));
+        }
+    }
+
+    private void animateShape(float target) {
+        shapeAnimator.cancel();
+        shapeAnimator.setFloatValues(cursorShape, target);
+        shapeAnimator.start();
+    }
+
+    void setCursorLuma(float luminance) {
+        if (!Float.isFinite(luminance)) return;
+        boolean dark = darkCursor ? luminance > 0.46f : luminance >= 0.54f;
+        if (dark == darkCursor) return;
+        darkCursor = dark;
+        toneAnimator.cancel();
+        toneAnimator.setFloatValues(cursorTone, dark ? 1f : 0f);
+        toneAnimator.start();
+    }
+
+    private void updateContrastSampling() {
+        if (!visible || !presentationVisible || mode != MODE_MOUSE || !isAttachedToWindow()) {
+            if (contrastSampler != null) contrastSampler.stop();
+            return;
+        }
+        if (contrastUnavailable) return;
+        try {
+            if (contrastSampler == null) contrastSampler = new CursorContrastSampler(this);
+            contrastSampler.position(x, y);
+        } catch (LinkageError failure) {
+            contrastUnavailable = true;
+            android.util.Log.w("FocusPenPresentation", "Cursor contrast unavailable", failure);
+        }
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateContrastSampling();
+    }
+
+    @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        updateContrastSampling();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (contrastSampler != null) contrastSampler.stop();
+        removeCallbacks(restoreCursorShape);
+        shapeAnimator.cancel();
+        toneAnimator.cancel();
+        cursorShape = cursorTone = 0f;
+        darkCursor = false;
+        super.onDetachedFromWindow();
     }
 
     public void setVisible(boolean value) {
         visible = value;
+        updateContrastSampling();
         invalidate();
     }
 
     public void setPresentationVisible(boolean value) {
+        if (presentationVisible == value) return;
         presentationVisible = value;
+        updateContrastSampling();
         invalidate();
     }
 
     public void setMode(int value) {
         if (mode == value) return;
         mode = value;
+        if (value != MODE_MOUSE) {
+            removeCallbacks(restoreCursorShape);
+            shapeAnimator.cancel();
+            cursorShape = 0f;
+        }
+        updateContrastSampling();
         invalidate();
     }
 
@@ -184,6 +289,7 @@ public final class PortedLaserView extends View {
         }
         x = nextX;
         y = nextY;
+        updateContrastSampling();
         int left = (int) (x - style.penWidth() * style.penCenterX());
         int top = (int) (y - style.penHeight() * style.penCenterY());
         penImage.setBounds(left, top, (int) (left + style.penWidth()),

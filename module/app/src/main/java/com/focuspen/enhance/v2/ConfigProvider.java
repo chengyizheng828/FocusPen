@@ -18,6 +18,7 @@ public final class ConfigProvider extends ContentProvider {
     static final String ACTION_COMMIT = BuildConfig.APPLICATION_ID + ".COMMIT";
     public static final Uri URI = Uri.parse("content://" + AUTHORITY + "/snapshot");
     public static final Uri UI_URI = Uri.parse("content://" + AUTHORITY + "/ui-model");
+    static final String METHOD_UU_AXIS_FIX = "getUuPenAxisFix";
     public static final String PREFS = "focuspen_config", METHOD_GET_CONFIG = "getConfig";
     public static final String KEY_ENABLED = ConfigSpec.ENABLED, METHOD_PREPARE_EDIT = "prepareEdit";
     @Override public boolean onCreate() { return true; }
@@ -27,6 +28,12 @@ public final class ConfigProvider extends ContentProvider {
         boolean own = uid == Process.myUid();
         long identity = Binder.clearCallingIdentity();
         try {
+        if (METHOD_UU_AXIS_FIX.equals(method) && "com.netease.uuremote".equals(caller)) {
+            Bundle out = new Bundle();
+            out.putBoolean(ConfigSpec.UU_PEN_AXIS_FIX, BootInputConfig.unlocked(getContext())
+                    && ConfigStore.read(getContext()).getBoolean(ConfigSpec.UU_PEN_AXIS_FIX, false));
+            return out;
+        }
         if (!own && !isTrustedHost(caller, uid)) throw new SecurityException("Untrusted caller");
         if (METHOD_GET_CONFIG.equals(method)) return BootInputConfig.unlocked(getContext())
                 ? ConfigStore.read(getContext()) : BootInputConfig.read(getContext());

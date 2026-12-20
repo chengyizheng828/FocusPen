@@ -18,6 +18,7 @@ final class PenMouse {
     interface CursorObserver {
         void moved(float dx, float dy);
         void synced(float x, float y);
+        default void buttonsChanged(boolean pressed, boolean dragging) { }
     }
 
     private static final String TAG = "FocusPenMouse";
@@ -50,6 +51,7 @@ final class PenMouse {
     private final android.content.Context injector;
     private final java.util.function.Supplier<ConfigSnapshot> config;
     private boolean touchDown;
+    private boolean cursorDragging;
     private long touchDownTime;
     private boolean backDown;
     private long backDownTime;
@@ -438,6 +440,7 @@ final class PenMouse {
                 if (!backKey(true)) { fail(version); return; }
             } else if (!headless && !mouse.button(button, true)) { fail(version); return; }
             buttonOwners[button] = owner;
+            notifyCursorButtons();
         } catch (Throwable failure) { deviceFailure(version, failure); }
     }
 
@@ -451,6 +454,8 @@ final class PenMouse {
             else released = true;
             if (!released) { fail(version); return; }
             buttonOwners[button] = null;
+            if (button == 1) cursorDragging = false;
+            notifyCursorButtons();
         } catch (Throwable failure) { deviceFailure(version, failure); }
     }
 
@@ -476,7 +481,16 @@ final class PenMouse {
     private void touchDrag() {
         if (!touchDown) return;
         android.graphics.PointF p = cursor();
-        if (p != null) injectTouch(android.view.MotionEvent.ACTION_MOVE, p.x, p.y);
+        if (p != null && injectTouch(android.view.MotionEvent.ACTION_MOVE, p.x, p.y) && !cursorDragging) {
+            cursorDragging = true;
+            notifyCursorButtons();
+        }
+    }
+
+    private void notifyCursorButtons() {
+        CursorObserver current = observer;
+        if (current != null)
+            current.buttonsChanged(buttonOwners[1] != null || buttonOwners[2] != null, cursorDragging);
     }
 
     private android.graphics.PointF cursor() {
@@ -606,6 +620,8 @@ final class PenMouse {
             catch (Throwable failure) { Log.w(TAG, "Cannot release mouse button", failure); okay = false; }
             buttonOwners[button] = null;
         }
+        cursorDragging = false;
+        notifyCursorButtons();
         return okay;
     }
 

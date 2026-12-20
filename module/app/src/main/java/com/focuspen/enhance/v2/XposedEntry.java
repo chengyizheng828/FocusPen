@@ -17,6 +17,10 @@ public final class XposedEntry implements IXposedHookLoadPackage {
     private static boolean bootstrapScheduled, hostAttempted;
     @Override public void handleLoadPackage(LoadPackageParam p) {
         String process = p.processName;
+        if (UuRemotePenInput.PACKAGE.equals(p.packageName) && p.packageName.equals(process)) {
+            UuRemotePenInput.install(p.classLoader);
+            return;
+        }
         if ("android".equals(p.packageName))
             XposedBridge.log("FocusPen android entry process=" + process + " version=" + VERSION);
         if ("android".equals(p.packageName) && "android".equals(process)) {
