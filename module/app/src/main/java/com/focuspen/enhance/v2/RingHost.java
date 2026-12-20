@@ -155,6 +155,7 @@ final class RingHost {
             return;
         }
         if ("cancel".equals(event)) { close(true); return; }
+        if ("release".equals(event)) { releaseSelect(); return; }
         if (!"action".equals(event) || !usable()) return;
         PenAction action = PenAction.parse(b.getString("action", "none"));
         if (locked() && action != PenAction.RING) return;
@@ -221,6 +222,17 @@ final class RingHost {
             updateWindow(); publishState(); view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             return attached;
         } catch (Throwable e) { close(); Log.w("FocusPenRing", "Cannot open ring", e); return false; }
+    }
+    /** Key-up after a direction swipe commits the hovered icon; a bare key-up keeps the
+     *  ring open so the target can also be confirmed by tapping it (the two modes coexist). */
+    private void releaseSelect() {
+        if (!session.active() || !usable()) return;
+        String selected = session.selection();
+        if (selected == null) return;
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        String target = session.click(selected);
+        close(true);
+        finishAfterFeedback(target);
     }
     private boolean pendingActionValid(long version, long revision) {
         return version == interactionVersion && revision == config.get().revision

@@ -394,8 +394,8 @@ class ManagerActivity : ComponentActivity() {
         Updates()
         Group("项目主页") {
             Card {
-                Link("GitHub 仓库", "WondersReady / FocusPen · 源码、版本与问题反馈",
-                    "https://github.com/WondersReady/FocusPen", MiuixIcons.Regular.Info)
+                Link("GitHub 仓库", "chengyizheng828 / FocusPen · 源码、版本与问题反馈",
+                    "https://github.com/chengyizheng828/FocusPen", MiuixIcons.Regular.Info)
             }
         }
         Group("特别感谢") {

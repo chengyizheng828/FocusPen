@@ -28,6 +28,7 @@ final class UuRemotePenInput {
     private static boolean reported;
     private static boolean observingConfig;
     private static volatile boolean enabled;
+    private static volatile boolean hidePen;
     private static final Matrix[] rotations = { new Matrix(), rotation(90), rotation(180), rotation(270) };
 
     static synchronized void install(ClassLoader loader) {
@@ -112,6 +113,7 @@ final class UuRemotePenInput {
                 }
             });
             installed = true;
+            hookPenIdentity();
             XposedBridge.log("FocusPen UU Android input hook ready");
         } catch (RuntimeException | LinkageError failure) {
             Log.w("FocusPenRemote", "UU Android input hook unavailable", failure);
@@ -123,16 +125,72 @@ final class UuRemotePenInput {
                 || device.getVendorId() == 0x22 && device.getProductId() == 0x4d80);
     }
 
+    /** Spoof the pen's device identity inside UU so its pen-specific branch never matches.
+     *  Original values are read through invokeOriginalMethod to avoid hook recursion. */
+    private static void hookPenIdentity() {
+        try {
+            var name = InputDevice.class.getMethod("getName");
+            var vendor = InputDevice.class.getMethod("getVendorId");
+            var product = InputDevice.class.getMethod("getProductId");
+            var sources = InputDevice.class.getMethod("getSources");
+            XposedBridge.hookMethod(name, identityHook("getName"));
+            XposedBridge.hookMethod(vendor, identityHook("getVendorId"));
+            XposedBridge.hookMethod(product, identityHook("getProductId"));
+            XposedBridge.hookMethod(sources, identityHook("getSources"));
+        } catch (RuntimeException | ReflectiveOperationException failure) {
+            Log.w("FocusPenRemote", "UU pen identity hook unavailable", failure);
+        }
+    }
+
+    private static XC_MethodHook identityHook(String method) {
+        return new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
+                if (!hidePen || !(param.thisObject instanceof InputDevice device)) return;
+                Object original = XposedBridge.invokeOriginalMethod(param.method, device, new Object[0]);
+                switch (method) {
+                    case "getName" -> {
+                        if (isPenIdentity(device, original, null, null))
+                            param.setResult("Xiaomi Mouse");
+                    }
+                    case "getVendorId" -> {
+                        if (isPenIdentity(device, null, original, null)) param.setResult(0x2717);
+                    }
+                    case "getProductId" -> {
+                        if (isPenIdentity(device, null, null, original)) param.setResult(0x0801);
+                    }
+                    case "getSources" -> {
+                        if (isPenIdentity(device, null, null, null))
+                            param.setResult((Integer) original & ~InputDevice.SOURCE_STYLUS);
+                    }
+                    default -> { }
+                }
+            }
+        };
+    }
+
+    private static boolean isPenIdentity(InputDevice device, Object name, Object vendor, Object product) throws Throwable {
+        String realName = name != null ? (String) name
+                : (String) XposedBridge.invokeOriginalMethod(InputDevice.class.getMethod("getName"), device, new Object[0]);
+        if ("Xiaomi Focus Pen Mouse".equals(realName)) return true;
+        int realVendor = vendor != null ? (Integer) vendor
+                : (Integer) XposedBridge.invokeOriginalMethod(InputDevice.class.getMethod("getVendorId"), device, new Object[0]);
+        int realProduct = product != null ? (Integer) product
+                : (Integer) XposedBridge.invokeOriginalMethod(InputDevice.class.getMethod("getProductId"), device, new Object[0]);
+        return realVendor == 0x22 && realProduct == 0x4d80;
+    }
+
     private static void loadSetting(Context app) {
         observingConfig = true;
         Runnable refresh = () -> CompletableFuture.runAsync(() -> {
             try {
-                var result = app.getContentResolver().call(ConfigProvider.URI, ConfigProvider.METHOD_UU_AXIS_FIX,
+                var result = app.getContentResolver().call(ConfigProvider.URI, ConfigProvider.METHOD_UU_OPTIONS,
                         null, null);
                 enabled = result != null && result.getBoolean(ConfigSpec.UU_PEN_AXIS_FIX, false);
+                hidePen = result != null && result.getBoolean(ConfigSpec.UU_HIDE_PEN, false);
             } catch (RuntimeException failure) {
                 enabled = false;
-                Log.w("FocusPenRemote", "Cannot read the UU pen axis switch", failure);
+                hidePen = false;
+                Log.w("FocusPenRemote", "Cannot read the UU pen options", failure);
             }
         });
         try {

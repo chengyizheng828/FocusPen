@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.wondersready.focuspen"
         minSdk = 28
         targetSdk = 37
-        versionCode = 67
-        versionName = "1.3.4"
+        versionCode = 68
+        versionName = "1.3.5"
     }
 
     compileOptions {

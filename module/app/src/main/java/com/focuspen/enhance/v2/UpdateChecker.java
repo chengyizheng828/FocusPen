@@ -22,8 +22,8 @@ import org.json.JSONObject;
 /** Checks the public GitHub release feed without downloading or installing an APK. */
 final class UpdateChecker {
     private static final String PREFS = "focuspen_updates";
-    private static final String API = "https://api.github.com/repos/WondersReady/FocusPen/releases?per_page=100";
-    private static final String RELEASE_ROOT = "/WondersReady/FocusPen/releases/";
+    private static final String API = "https://api.github.com/repos/chengyizheng828/FocusPen/releases?per_page=100";
+    private static final String RELEASE_ROOT = "/chengyizheng828/FocusPen/releases/";
     private static final Pattern TAG = Pattern.compile("^([1-9][0-9]*)-(.+)$");
     private static final long DAY_MS = 24L * 60 * 60 * 1000;
     private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;

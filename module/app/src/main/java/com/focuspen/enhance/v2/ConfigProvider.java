@@ -19,6 +19,7 @@ public final class ConfigProvider extends ContentProvider {
     public static final Uri URI = Uri.parse("content://" + AUTHORITY + "/snapshot");
     public static final Uri UI_URI = Uri.parse("content://" + AUTHORITY + "/ui-model");
     static final String METHOD_UU_AXIS_FIX = "getUuPenAxisFix";
+    static final String METHOD_UU_OPTIONS = "getUuPenOptions";
     public static final String PREFS = "focuspen_config", METHOD_GET_CONFIG = "getConfig";
     public static final String KEY_ENABLED = ConfigSpec.ENABLED, METHOD_PREPARE_EDIT = "prepareEdit";
     @Override public boolean onCreate() { return true; }
@@ -32,6 +33,13 @@ public final class ConfigProvider extends ContentProvider {
             Bundle out = new Bundle();
             out.putBoolean(ConfigSpec.UU_PEN_AXIS_FIX, BootInputConfig.unlocked(getContext())
                     && ConfigStore.read(getContext()).getBoolean(ConfigSpec.UU_PEN_AXIS_FIX, false));
+            return out;
+        }
+        if (METHOD_UU_OPTIONS.equals(method) && "com.netease.uuremote".equals(caller)) {
+            Bundle in = BootInputConfig.unlocked(getContext()) ? ConfigStore.read(getContext()) : new Bundle();
+            Bundle out = new Bundle();
+            out.putBoolean(ConfigSpec.UU_PEN_AXIS_FIX, in.getBoolean(ConfigSpec.UU_PEN_AXIS_FIX, false));
+            out.putBoolean(ConfigSpec.UU_HIDE_PEN, in.getBoolean(ConfigSpec.UU_HIDE_PEN, false));
             return out;
         }
         if (!own && !isTrustedHost(caller, uid)) throw new SecurityException("Untrusted caller");

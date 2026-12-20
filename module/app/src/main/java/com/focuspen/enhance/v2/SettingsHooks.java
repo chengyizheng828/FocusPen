@@ -378,7 +378,7 @@ final class SettingsHooks {
             // MIUIX coordinates the list with the overlay toolbar during view creation.
             // Recreate the native page so a previous list's scroll/toolbar state cannot leak.
             Intent next = new Intent(a.getIntent()).putExtra(PAGE, page);
-            if (page.equals("keys") || page.equals("keysMouse") || page.equals("keysMouseGuide"))
+            if (page.equals("keys") || page.equals("keysMouse") || page.equals("keysMouseGuide") || page.equals("mousePointer"))
                 next.putExtra(RESET_KEYS_SCROLL, true);
             a.setIntent(next);
             a.recreate();
@@ -530,7 +530,7 @@ final class SettingsHooks {
             Object group = category(c, screen, page + ".settings", groupTitle);
             switch (page) {
                 case "ring": {
-                    toggle(b, group, ConfigSpec.RING, "启用弧形菜单", "弹出时取笔尖位置与朝向；点击图标执行，点击浮窗外取消");
+                    toggle(b, group, ConfigSpec.RING, "启用弧形菜单", "弹出时取笔尖位置与朝向；按住移至图标松开即执行，也可直接点击图标");
                     information(c, group, "ring.material", "跟随系统材质", "使用应用侧边栏的系统材质设置，自动适配明暗与高级材质状态");
                     navigation(c, group, "content", "菜单内容", "选择项目并拖动排序，最多 12 项");
                     Object preview = preference(c, "miuix.preference.TextPreference", "ring.try", "试用弧形菜单", "点选项目可执行对应功能");
@@ -575,7 +575,7 @@ final class SettingsHooks {
                             Toast.makeText(c, "鼠标模式尚未就绪，请确认系统输入已连接", Toast.LENGTH_SHORT).show();
                     });
                     Object mouseSettings = navigation(c, mouseGroup, "keysMouse", "鼠标模式设置", null);
-                    call(mouseSettings, "setSummary", "按键作用、指针速度与滚轮");
+                    call(mouseSettings, "setSummary", "按键作用、滚轮与 UU 远程");
                     break;
                 }
                 case "keysMouse": {
@@ -593,18 +593,7 @@ final class SettingsHooks {
                             new String[]{"exitMouse", "home", "recents", "back", "none"},
                             new String[]{"退出鼠标模式", "回到桌面", "多任务", "返回键", "无"}, null);
 
-                    Object pointer = category(c, screen, "mouse.pointer", "指针");
-                    mouseSlider(b, pointer, ConfigSpec.MOUSE_SPEED, "指针速度", 20, 100, 5);
-                    toggle(b, pointer, ConfigSpec.MOUSE_ACCEL, "动态指针速度", "根据移动快慢自动调节速度");
-                    Object min = mouseSlider(b, pointer, ConfigSpec.MOUSE_ACCEL_MIN, "精细速度", 20, 60, 5);
-                    Object max = mouseSlider(b, pointer, ConfigSpec.MOUSE_ACCEL_MAX, "快速上限", ConfigSpec.MOUSE_FAST_MIN, 160, 5);
-                    b.updates.add(snapshot -> {
-                        boolean visible = snapshot.flag(ConfigSpec.MOUSE_ACCEL);
-                        call(min, "setVisible", visible);
-                        call(max, "setVisible", visible);
-                    });
-                    mouseSlider(b, pointer, ConfigSpec.MOUSE_CURSOR_SIZE, "光标大小", 10, 28, 1);
-
+                    navigation(c, group, "mousePointer", "指针设置", "光标大小、速度与动态调节");
                     Object usage = category(c, screen, "mouse.usage", "使用说明");
                     Object wheel = preference(c, "miuix.preference.TextPreference", "focus.mouse.wheel", "滚轮模式", null);
                     call(wheel, "setSelectable", false);
@@ -616,7 +605,22 @@ final class SettingsHooks {
                     call(guideRow, "setSummary", "点击与拖动、切换窗口等详细说明");
 
                     Object experiment = category(c, screen, "mouse.experimental", "实验");
-                    toggle(b, experiment, ConfigSpec.UU_PEN_AXIS_FIX, "UU 远程轴向补偿", "仅转换 UU 捕获的位移");
+                    toggle(b, experiment, ConfigSpec.UU_PEN_AXIS_FIX, "UU 远程轴向补偿", "仅转换 UU 捕获的位移；与隐藏笔身份二选一");
+                    toggle(b, experiment, ConfigSpec.UU_HIDE_PEN, "UU 远程隐藏焦点笔", "对 UU 伪装成普通鼠标，避开其焦点笔分支；开启后轴向补偿不生效");
+                    break;
+                }
+                case "mousePointer": {
+                    Object pointer = category(c, screen, "mouse.pointer", "指针");
+                    mouseSlider(b, pointer, ConfigSpec.MOUSE_SPEED, "指针速度", 20, 100, 5);
+                    toggle(b, pointer, ConfigSpec.MOUSE_ACCEL, "动态指针速度", "根据移动快慢自动调节速度");
+                    Object min = mouseSlider(b, pointer, ConfigSpec.MOUSE_ACCEL_MIN, "精细速度", 20, 60, 5);
+                    Object max = mouseSlider(b, pointer, ConfigSpec.MOUSE_ACCEL_MAX, "快速上限", ConfigSpec.MOUSE_FAST_MIN, 160, 5);
+                    b.updates.add(snapshot -> {
+                        boolean visible = snapshot.flag(ConfigSpec.MOUSE_ACCEL);
+                        call(min, "setVisible", visible);
+                        call(max, "setVisible", visible);
+                    });
+                    mouseSlider(b, pointer, ConfigSpec.MOUSE_CURSOR_SIZE, "光标大小", 10, 28, 1);
                     break;
                 }
                 case "keysMouseGuide": {
@@ -1250,7 +1254,7 @@ final class SettingsHooks {
     private static boolean validPage(String p) {
         if(p==null) return false;
         if(java.util.Arrays.asList(ProBindings.KEYS).contains(p))return true;
-        if(java.util.List.of("ring","preview","keys","keysMouse","keysMouseGuide","pro","rules","guide","content","addContent","selectContent","addProfile","official","templates","addTemplate").contains(p) || p.matches("button[12](Short|Long|Double)") || java.util.Arrays.asList(ConfigSpec.PRO_GESTURES).contains(p)) return true;
+        if(java.util.List.of("ring","preview","keys","keysMouse","mousePointer","keysMouseGuide","pro","rules","guide","content","addContent","selectContent","addProfile","official","templates","addTemplate").contains(p) || p.matches("button[12](Short|Long|Double)") || java.util.Arrays.asList(ConfigSpec.PRO_GESTURES).contains(p)) return true;
         if(p.startsWith("replace:"))return RingContent.validId(p.substring(8));
         if(p.startsWith("position:"))return RingContent.validId(p.substring(9));
         if(p.startsWith("item:")) return RingContent.validId(p.substring(5));
@@ -1267,6 +1271,7 @@ final class SettingsHooks {
     private static String parent(String p) {
         if(p==null) return null;
         if(p.equals("keysMouse")) return "keys";
+        if(p.equals("mousePointer")) return "keysMouse";
         if(p.equals("keysMouseGuide")) return "keysMouse";
         if(p.equals("content")) return "ring";
         if(p.equals("addContent")) return "ring";
@@ -1306,7 +1311,7 @@ final class SettingsHooks {
         }
         switch (p) {
             case "ring": return "弧形菜单"; case "preview": return "笔尖预览"; case "keys": return "全局按键设置";case "pro":return "焦点笔 Pro";
-            case "keysMouse": return "鼠标模式设置"; case "keysMouseGuide": return "鼠标模式使用指南";
+            case "keysMouse": return "鼠标模式设置"; case "mousePointer": return "指针设置"; case "keysMouseGuide": return "鼠标模式使用指南";
             case "rules": return "应用配置文件"; case "guide": return "使用指南";
             case "content": case "addContent": return "菜单内容";
             case "addProfile": return "添加应用配置"; case "official": return "灵感速记";

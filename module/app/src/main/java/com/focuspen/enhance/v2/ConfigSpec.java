@@ -8,7 +8,7 @@ import java.util.Map;
 final class ConfigSpec {
     // Suspended after device listening feedback. Keep stored fields for backup compatibility.
     static final boolean WRITING_AUDIO_AVAILABLE = false;
-    static final int SCHEMA = 21;
+    static final int SCHEMA = 22;
     static final String DIAG_LOG = "diagLog";
     static final String SCREEN_OFF_TARGET = "screenOffTarget";
     static final String LASER_ACTIVATION = "laserActivation";
@@ -18,6 +18,9 @@ final class ConfigSpec {
     // Keep accepting the old legal upper limits so an upgrade does not discard existing settings.
     static final int MOUSE_FAST_MIN = 60, MOUSE_FAST_LEGACY_MAX = 500;
     static final String UU_PEN_AXIS_FIX = "uuPenAxisFix";
+    static final String UU_HIDE_PEN = "uuHidePen";
+    static final String MOUSE_CURSOR_STYLE = "mouseCursorStyle";
+    static final String CURSOR_STYLE_MODERN = "modern", CURSOR_STYLE_ARROW = "arrow";
     static final int CURSOR_SIZE_DEFAULT = 18, CURSOR_SIZE_MIN = 8, CURSOR_SIZE_MAX = 30;
     static final String MOUSE_FOCUS_SINGLE = "mouseFocusSingle", MOUSE_FOCUS_DOUBLE = "mouseFocusDouble", MOUSE_FOCUS_HOLD = "mouseFocusHold"; static final String MOUSE_FOCUS_TRIPLE = "mouseFocusTriple";
     static final String MOUSE_ACCEL = "mouseAccel", MOUSE_ACCEL_MIN = "mouseAccelMin", MOUSE_ACCEL_MAX = "mouseAccelMax";
@@ -44,6 +47,8 @@ final class ConfigSpec {
         v.put(MOUSE_SPEED, MOUSE_SPEED_DEFAULT); v.put(MOUSE_LEFT, "touch"); v.put(MOUSE_RIGHT, "back");
         v.put(MOUSE_CURSOR_SIZE, CURSOR_SIZE_DEFAULT);
         v.put(UU_PEN_AXIS_FIX, false);
+        v.put(UU_HIDE_PEN, false);
+        v.put(MOUSE_CURSOR_STYLE, CURSOR_STYLE_MODERN);
         v.put(DIAG_LOG, false);
         v.put(MOUSE_FOCUS_SINGLE, "none"); v.put(MOUSE_FOCUS_DOUBLE, "wheel"); v.put(MOUSE_FOCUS_HOLD, "exitMouse"); v.put(MOUSE_FOCUS_TRIPLE, "wheel");
         v.put(MOUSE_ACCEL, true); v.put(MOUSE_ACCEL_MIN, MOUSE_FINE_DEFAULT); v.put(MOUSE_ACCEL_MAX, MOUSE_FAST_DEFAULT);
@@ -58,7 +63,8 @@ final class ConfigSpec {
         DEFAULTS = Collections.unmodifiableMap(v);
     }
     static boolean hasLegacyDefault(String key) {
-        return MOUSE_CURSOR_SIZE.equals(key) || UU_PEN_AXIS_FIX.equals(key) || DIAG_LOG.equals(key);
+        return MOUSE_CURSOR_SIZE.equals(key) || UU_PEN_AXIS_FIX.equals(key) || UU_HIDE_PEN.equals(key)
+                || MOUSE_CURSOR_STYLE.equals(key) || DIAG_LOG.equals(key);
     }
     static void validate(String key, Object value) {
         Object expected = DEFAULTS.get(key);
@@ -87,6 +93,8 @@ final class ConfigSpec {
             throw new IllegalArgumentException("Unknown mouse left mode");
         if (MOUSE_RIGHT.equals(key) && !"back".equals(value) && !"right".equals(value))
             throw new IllegalArgumentException("Unknown mouse right mode");
+        if (MOUSE_CURSOR_STYLE.equals(key) && !CURSOR_STYLE_MODERN.equals(value) && !CURSOR_STYLE_ARROW.equals(value))
+            throw new IllegalArgumentException("Unknown cursor style");
         if ((MOUSE_FOCUS_SINGLE.equals(key) || MOUSE_FOCUS_HOLD.equals(key))
                 && !java.util.Arrays.asList("home", "recents", "back", "exitMouse", "none").contains(value))
             throw new IllegalArgumentException("Unknown mouse focus action");
