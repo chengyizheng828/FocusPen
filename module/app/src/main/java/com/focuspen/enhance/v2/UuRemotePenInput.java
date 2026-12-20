@@ -30,6 +30,7 @@ final class UuRemotePenInput {
     private static boolean observingConfig;
     private static volatile boolean enabled;
     private static volatile boolean hidePen;
+    private static long lastDiagAt;
     private static final Matrix[] rotations = { new Matrix(), rotation(90), rotation(180), rotation(270) };
 
     static synchronized void install(ClassLoader loader) {
@@ -54,6 +55,8 @@ final class UuRemotePenInput {
                                 + " source=0x" + Integer.toHexString(source)
                                 + " tool=" + event.getToolType(0) + " pen=" + pen);
                     }
+                    if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE)
+                        diagnose("view", event, action, source, pen);
                     if (!enabled) return;
                     boolean stylusHover = action == MotionEvent.ACTION_HOVER_MOVE
                             && event.isFromSource(InputDevice.SOURCE_STYLUS)
@@ -81,9 +84,12 @@ final class UuRemotePenInput {
                 private boolean loggedCorrection;
                 @Override protected void beforeHookedMethod(MethodHookParam param) throws ReflectiveOperationException {
                     MotionEvent event = (MotionEvent)param.args[0];
-                    if (!event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE) || !isPen(event.getDevice())) return;
+                    if (!event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)) return;
                     int action = event.getActionMasked();
                     if (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_HOVER_MOVE) return;
+                    boolean pen = isPen(event.getDevice());
+                    diagnose("relative", event, action, event.getSource(), pen);
+                    if (!pen) return;
                     Context app = (Context)XposedHelpers.callStaticMethod(activityThread, "currentApplication");
                     if (app == null) return;
                     if (!observingConfig) loadSetting(app);
@@ -119,6 +125,29 @@ final class UuRemotePenInput {
         } catch (RuntimeException | LinkageError failure) {
             Log.w("FocusPenRemote", "UU Android input hook unavailable", failure);
         }
+    }
+
+    /** Throttled diagnostic: reveals which path carries UU's control events, whether the
+     *  events still look like the pen, and what the display rotation is at that moment. */
+    private static void diagnose(String path, MotionEvent event, int action, int source, boolean pen) {
+        long now = System.currentTimeMillis();
+        synchronized (UuRemotePenInput.class) {
+            if (now - lastDiagAt < 2000) return;
+            lastDiagAt = now;
+        }
+        int rotation = -1;
+        try {
+            Context app = (Context) XposedHelpers.callStaticMethod(
+                    XposedHelpers.findClass("android.app.ActivityThread", event.getClass().getClassLoader()),
+                    "currentApplication");
+            DisplayManager manager = app == null ? null : app.getSystemService(DisplayManager.class);
+            Display display = manager == null ? null : manager.getDisplay(Display.DEFAULT_DISPLAY);
+            rotation = display == null ? -1 : display.getRotation();
+        } catch (Throwable ignored) { }
+        Log.i("FocusPenRemote", "UU diag[" + path + "] action=" + action
+                + " source=0x" + Integer.toHexString(source) + " tool=" + event.getToolType(0)
+                + " pen=" + pen + " axisFix=" + enabled + " hidePen=" + hidePen
+                + " rotation=" + rotation);
     }
 
     private static boolean isPen(InputDevice device) {

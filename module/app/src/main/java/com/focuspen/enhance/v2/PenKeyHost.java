@@ -302,6 +302,7 @@ final class PenKeyHost {
             if ("uiState".equals(event)) {
                 uiSeen = SystemClock.uptimeMillis(); uiReady = b.getBoolean("ready");
                 synchronized (lock) { arbiter.ring(b.getBoolean("ring"), b.getBoolean("hold"), b.getInt("button", 1)); }
+                PenPresentation.setRingAirSelection(b.getBoolean("ring"));
             }
         }, config::refresh);
         handler = bus.worker;
@@ -325,6 +326,10 @@ final class PenKeyHost {
         writingAudioGate.updateScreen(power.isInteractive());
         writingAudioGate.updateLocked(locked());
         PenPresentation.bind(c,config,handler,()->power.isInteractive()&&!dockBlocked);
+        PenPresentation.setAirForward(delta->{
+            Bundle b=new Bundle(); b.putFloat("dx",delta[0]); b.putFloat("dy",delta[1]);
+            bus.send(RuntimeBus.UI,"airDelta",b);
+        });
         try { new SystemPenMotion(context,config,bus,writingAudioGate); }
         catch(Throwable failure) { Log.e("FocusPenMotion","Cannot initialize pointer observer",failure); }
         Log.i("FocusPenKeys", "Verified ROM key arbitration ready");

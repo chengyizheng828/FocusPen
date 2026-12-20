@@ -80,8 +80,9 @@ public final class PortedLaserView extends View {
     private final Runnable restoreCursorShape = () -> animateShape(0f);
     private CursorContrastSampler contrastSampler;
     private boolean contrastUnavailable;
-    private boolean classicArrow;
-    private final Path classicArrowPath = new Path();
+    private int arrowStyle; // 0 = iOS dot (circle), 1 = Android stemmed arrow, 2 = Linux stemless arrow
+    private final Path androidArrowPath = new Path();
+    private final Path linuxArrowPath = new Path();
     private final Paint cursorFill = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint cursorOutline = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
 
@@ -104,17 +105,25 @@ public final class PortedLaserView extends View {
         density = context.getResources().getDisplayMetrics().density;
         cursorRadius = ConfigSpec.CURSOR_SIZE_DEFAULT * density / 2f;
         cursorBorder = density;
-        // iPadOS-style pointer: a rounded teardrop whose tip is the interaction hotspot at (0, 0),
-        // swelling into a circular head toward the bottom-right.
-        classicArrowPath.moveTo(0f, 0f);
-        classicArrowPath.cubicTo(0.04f, 0.03f, 0.10f, 0.12f, 0.16f, 0.24f);
-        classicArrowPath.cubicTo(0.20f, 0.17f, 0.30f, 0.13f, 0.40f, 0.14f);
-        classicArrowPath.cubicTo(0.56f, 0.15f, 0.66f, 0.27f, 0.66f, 0.42f);
-        classicArrowPath.cubicTo(0.66f, 0.58f, 0.55f, 0.69f, 0.40f, 0.69f);
-        classicArrowPath.cubicTo(0.28f, 0.69f, 0.19f, 0.62f, 0.15f, 0.52f);
-        classicArrowPath.cubicTo(0.11f, 0.42f, 0.08f, 0.30f, 0.05f, 0.18f);
-        classicArrowPath.cubicTo(0.03f, 0.10f, 0.01f, 0.04f, 0f, 0f);
-        classicArrowPath.close();
+        // Android-style pointer with a stem. The tip is the interaction hotspot, at (0, 0).
+        androidArrowPath.moveTo(0f, 0f);
+        androidArrowPath.lineTo(0.73f, 0.69f);
+        androidArrowPath.lineTo(0.41f, 0.69f);
+        androidArrowPath.lineTo(0.58f, 0.98f);
+        androidArrowPath.lineTo(0.44f, 1f);
+        androidArrowPath.lineTo(0.28f, 0.72f);
+        androidArrowPath.lineTo(0f, 0.94f);
+        androidArrowPath.close();
+        // Linux/macOS-style stemless rounded arrowhead, tip at (0, 0), head to the bottom-right.
+        linuxArrowPath.moveTo(0f, 0f);
+        linuxArrowPath.cubicTo(0.04f, 0.03f, 0.10f, 0.12f, 0.16f, 0.24f);
+        linuxArrowPath.cubicTo(0.20f, 0.17f, 0.30f, 0.13f, 0.40f, 0.14f);
+        linuxArrowPath.cubicTo(0.56f, 0.15f, 0.66f, 0.27f, 0.66f, 0.42f);
+        linuxArrowPath.cubicTo(0.66f, 0.58f, 0.55f, 0.69f, 0.40f, 0.69f);
+        linuxArrowPath.cubicTo(0.28f, 0.69f, 0.19f, 0.62f, 0.15f, 0.52f);
+        linuxArrowPath.cubicTo(0.11f, 0.42f, 0.08f, 0.30f, 0.05f, 0.18f);
+        linuxArrowPath.cubicTo(0.03f, 0.10f, 0.01f, 0.04f, 0f, 0f);
+        linuxArrowPath.close();
         shapeAnimator.setDuration(135);
         shapeAnimator.addUpdateListener(animator -> {
             cursorShape = (float) animator.getAnimatedValue();
@@ -172,8 +181,8 @@ public final class PortedLaserView extends View {
         cursorOutline.setColor(Color.argb(CURSOR_ALPHA, outline, outline, outline));
         float drag = Math.max(0f, cursorShape - 1f);
         float radius = cursorRadius * (1f - 0.24f * Math.min(cursorShape, 1f) + 0.42f * drag);
-        if (classicArrow) {
-            drawClassicArrow(canvas, radius, drag);
+        if (arrowStyle != 0) {
+            drawArrow(canvas, radius, drag);
             return;
         }
         canvas.drawCircle(x, y, radius, cursorFill);
@@ -190,10 +199,11 @@ public final class PortedLaserView extends View {
         }
     }
 
-    private void drawClassicArrow(Canvas canvas, float radius, float drag) {
-        // iPadOS-style pointer: dark body with a light halo behind it. Uses the exact same
-        // animated size, opacity and contrast paints as the circular cursor, so the black/white
+    private void drawArrow(Canvas canvas, float radius, float drag) {
+        // Arrow pointers: dark body with a light halo behind it. Uses the exact same animated
+        // size, opacity and contrast paints as the circular cursor, so the black/white
         // adaptation, transparency and press/drag animations all carry over.
+        Path path = arrowStyle == 2 ? linuxArrowPath : androidArrowPath;
         float size = radius * 2f;
         int save = canvas.save();
         canvas.translate(x, y);
@@ -201,24 +211,26 @@ public final class PortedLaserView extends View {
         cursorFill.setStyle(Paint.Style.STROKE);
         cursorFill.setStrokeJoin(Paint.Join.ROUND);
         cursorFill.setStrokeWidth(cursorBorder * 2.2f / size);
-        canvas.drawPath(classicArrowPath, cursorFill);
+        canvas.drawPath(path, cursorFill);
         cursorOutline.setStyle(Paint.Style.FILL);
-        canvas.drawPath(classicArrowPath, cursorOutline);
+        canvas.drawPath(path, cursorOutline);
         if (drag > 0f) {
-            // A grip mark in the head signals dragging, while retaining the pointer's tip.
+            // A grip mark signals dragging, positioned inside each arrow's body.
+            float gx = arrowStyle == 2 ? 0.38f : 0.22f, gy = arrowStyle == 2 ? 0.40f : 0.43f;
             cursorOutline.setStyle(Paint.Style.FILL);
             cursorOutline.setAlpha(Math.round(CURSOR_ALPHA * drag));
-            canvas.drawCircle(0.40f, 0.42f, 0.11f, cursorOutline);
+            canvas.drawCircle(gx, gy, 0.10f, cursorOutline);
             cursorFill.setAlpha(Math.round(CURSOR_ALPHA * drag));
-            canvas.drawCircle(0.40f, 0.42f, 0.05f, cursorFill);
+            canvas.drawCircle(gx, gy, 0.045f, cursorFill);
         }
         canvas.restoreToCount(save);
     }
 
     void setCursorStyle(String style) {
-        boolean arrow = ConfigSpec.CURSOR_STYLE_ARROW.equals(style);
-        if (classicArrow == arrow) return;
-        classicArrow = arrow;
+        int next = ConfigSpec.CURSOR_STYLE_ANDROID.equals(style) || ConfigSpec.CURSOR_STYLE_ARROW.equals(style)
+                ? 1 : ConfigSpec.CURSOR_STYLE_LINUX.equals(style) ? 2 : 0;
+        if (arrowStyle == next) return;
+        arrowStyle = next;
         invalidate();
     }
 

@@ -58,8 +58,7 @@ final class RingHost {
     private boolean openedLocked;
     /** Direction-selection (air-mouse) state: a virtual focus point driven by pen movement deltas. */
     private boolean airMode;
-    private float airX, airY, airTravel, airLastX, airLastY;
-    private boolean airHasLast;
+    private float airX, airY, airTravel;
     private float tipX, tipY, anchorX, anchorY, direction = Float.NaN;
     private List<MenuEntry> entries = List.of();
     private long opened;
@@ -159,6 +158,7 @@ final class RingHost {
             return;
         }
         if ("cancel".equals(event)) { close(true); return; }
+        if ("airDelta".equals(event)) { airSteer(b.getFloat("dx"), b.getFloat("dy")); return; }
         if ("release".equals(event)) { releaseSelect(); return; }
         if (!"action".equals(event) || !usable()) return;
         PenAction action = PenAction.parse(b.getString("action", "none"));
@@ -192,33 +192,25 @@ final class RingHost {
         tipX = pointer.x(); tipY = pointer.y(); hover = pointer.hover();
         direction = b.getBoolean("orientationValid") ? b.getFloat("orientation") - (float)Math.PI / 2 : Float.NaN;
         if (hover) {
-            // Hover near the screen always wins; the virtual focus point is dropped.
-            airMode = false; airHasLast = false;
+            // Hover near the screen always wins; direction selection stops.
+            airMode = false;
             if (session.active() && session.select(view.hit(x, y))) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); view.focusChanged();
             }
         } else {
             // Leaving hover cannot leave a stale target that a later key release accidentally launches.
-            if (session.active()) {
-                if (airMode) airSelect(x, y);
-                else if (session.select(null)) view.focusChanged();
-            }
+            if (session.active() && !airMode && session.select(null)) view.focusChanged();
             if (update.contact() && session.active()) view.ripple(x, y);
         }
         updateWindow();
     }
-    /** Air-mouse selection: pen movement deltas steer a virtual focus point across the ring.
+    /** Air-mouse selection: relative pen deltas steer a virtual focus point across the ring.
      *  Nothing is selected until the pen has travelled past a small deadzone, so a steady
      *  hand or a bare key release keeps the ring unselected. */
-    private void airSelect(float x, float y) {
-        if (airHasLast) {
-            float dx = x - airLastX, dy = y - airLastY;
-            if (dx != 0 || dy != 0) {
-                airX += dx; airY += dy;
-                airTravel += (float)Math.hypot(dx, dy);
-            }
-        }
-        airLastX = x; airLastY = y; airHasLast = true;
+    private void airSteer(float dx, float dy) {
+        if (!session.active() || !airMode || hover || !usable()) return;
+        airX += dx; airY += dy;
+        airTravel += (float) Math.hypot(dx, dy);
         String target = airTravel >= view.dp(20) ? view.hit(airX, airY) : null;
         if (session.select(target)) {
             if (target != null) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -242,7 +234,7 @@ final class RingHost {
                     requestedDirection);
             anchorX = layout.x; anchorY = layout.y; view.configureSurface();
             airMode = !pointer.hover();
-            airX = anchorX; airY = anchorY; airTravel = 0; airHasLast = false;
+            airX = anchorX; airY = anchorY; airTravel = 0;
             interactionVersion++;
             session.open(button, SystemClock.uptimeMillis());
             view.pointPressed = false;
@@ -259,7 +251,7 @@ final class RingHost {
         if (!session.active() || !usable()) return;
         String selected = session.selection();
         if (selected == null) {
-            airMode = false; airHasLast = false; airTravel = 0;
+            airMode = false; airTravel = 0;
             if (session.select(null)) view.focusChanged();
             return;
         }
@@ -513,15 +505,6 @@ final class RingHost {
                         paint.setColor(dark?Color.WHITE:0xFF263C50); canvas.drawText(entry.label,x,y,paint);
                     }
                 }
-            }
-            if (session.active() && airMode && !hover) {
-                // Air-selection aim marker where the pen's movement is steering the focus.
-                paint.setShader(null); paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0xE0FFFFFF); canvas.drawCircle(airX, airY, dp(6.5f), paint);
-                paint.setColor(0xE06FB6FF); canvas.drawCircle(airX, airY, dp(4), paint);
-                paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1.2f)); paint.setColor(0xB03A526B);
-                canvas.drawCircle(airX, airY, dp(6.5f), paint);
-                paint.setStyle(Paint.Style.FILL);
             }
             if (hover && config.get().preview(foreground)) {
                 float r=dp(7), outer=dp(12);

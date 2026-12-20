@@ -41,6 +41,11 @@ final class PenPresentation {
     private int device=-1,streamMode=-1;
     private boolean nativeDrawing;
     private volatile boolean screenOn;
+    /** Arc ring is open in SystemUI: keep the ROM forwarding air deltas and pass them on. */
+    private static volatile boolean ringAir;
+    private static volatile java.util.function.Consumer<float[]> airForward;
+    static void setRingAirSelection(boolean open){ringAir=open;}
+    static void setAirForward(java.util.function.Consumer<float[]> forward){airForward=forward;}
     private int displayId;
     private List<?> viewports=List.of();
     private Rect frame=new Rect();
@@ -60,7 +65,11 @@ final class PenPresentation {
     static void install(ClassLoader loader) throws Exception {
         OWNER.loader=loader;
         OWNER.bridge=LaserMotionBridge.install(loader,new LaserMotionBridge.Sink(){
-            public void move(float dx,float dy){OWNER.motion(dx,dy);}
+            public void move(float dx,float dy){OWNER.motion(dx,dy);
+                // While the arc ring is open the pen steers the ring's virtual focus; the
+                // ROM only forwards these air deltas when canShowPointer is true (ringAir).
+                if(ringAir){java.util.function.Consumer<float[]> f=airForward;
+                    if(f!=null)f.accept(new float[]{dx,dy});}}
             public void setPosition(float x,float y){OWNER.position(x,y);}
             public void getPosition(float[] output){synchronized(OWNER.positionLock){
                 // 鼠标模式：ROM 指针贴图若显示会与系统虚拟鼠标光标叠成双指针、移动时
@@ -76,7 +85,8 @@ final class PenPresentation {
             // canShowPointer 不能返回 false：ROM 的指针控制器以它为开关，为 false 时
             // 连隔空相对位移都不再转发，鼠标模式下光标完全不动。鼠标模式下的
             // 双指针"闪烁"改由 getPosition 把贴图画到屏幕外来解决（见下）。
-            public boolean canShowPointer(){return OWNER.screenOn && OWNER.snapshot.mode()!=PresentationState.Mode.IDLE;}
+            public boolean canShowPointer(){return OWNER.screenOn
+                    && (OWNER.snapshot.mode()!=PresentationState.Mode.IDLE || ringAir);}
             public void displayId(int id){synchronized(OWNER.positionLock){OWNER.displayId=id;OWNER.updateViewport();}}
             public void displayViewports(List<?> values){synchronized(OWNER.positionLock){OWNER.viewports=List.copyOf(values);OWNER.updateViewport();}}
             public void screenState(boolean on){OWNER.screenOn=on;if(!on)OWNER.submit(OWNER::resetNow);}

@@ -20,6 +20,8 @@ final class ConfigSpec {
     static final String UU_PEN_AXIS_FIX = "uuPenAxisFix";
     static final String UU_HIDE_PEN = "uuHidePen";
     static final String MOUSE_CURSOR_STYLE = "mouseCursorStyle";
+    static final String CURSOR_STYLE_IOS = "ios", CURSOR_STYLE_ANDROID = "android", CURSOR_STYLE_LINUX = "linux";
+    // Legacy values from earlier 1.3.x builds: modern was the circle, arrow the stemmed pointer.
     static final String CURSOR_STYLE_MODERN = "modern", CURSOR_STYLE_ARROW = "arrow";
     static final int CURSOR_SIZE_DEFAULT = 18, CURSOR_SIZE_MIN = 8, CURSOR_SIZE_MAX = 30;
     static final String MOUSE_FOCUS_SINGLE = "mouseFocusSingle", MOUSE_FOCUS_DOUBLE = "mouseFocusDouble", MOUSE_FOCUS_HOLD = "mouseFocusHold"; static final String MOUSE_FOCUS_TRIPLE = "mouseFocusTriple";
@@ -48,7 +50,7 @@ final class ConfigSpec {
         v.put(MOUSE_CURSOR_SIZE, CURSOR_SIZE_DEFAULT);
         v.put(UU_PEN_AXIS_FIX, false);
         v.put(UU_HIDE_PEN, false);
-        v.put(MOUSE_CURSOR_STYLE, CURSOR_STYLE_MODERN);
+        v.put(MOUSE_CURSOR_STYLE, CURSOR_STYLE_IOS);
         v.put(DIAG_LOG, false);
         v.put(MOUSE_FOCUS_SINGLE, "none"); v.put(MOUSE_FOCUS_DOUBLE, "wheel"); v.put(MOUSE_FOCUS_HOLD, "exitMouse"); v.put(MOUSE_FOCUS_TRIPLE, "wheel");
         v.put(MOUSE_ACCEL, true); v.put(MOUSE_ACCEL_MIN, MOUSE_FINE_DEFAULT); v.put(MOUSE_ACCEL_MAX, MOUSE_FAST_DEFAULT);
@@ -93,7 +95,8 @@ final class ConfigSpec {
             throw new IllegalArgumentException("Unknown mouse left mode");
         if (MOUSE_RIGHT.equals(key) && !"back".equals(value) && !"right".equals(value))
             throw new IllegalArgumentException("Unknown mouse right mode");
-        if (MOUSE_CURSOR_STYLE.equals(key) && !CURSOR_STYLE_MODERN.equals(value) && !CURSOR_STYLE_ARROW.equals(value))
+        if (MOUSE_CURSOR_STYLE.equals(key) && !java.util.Arrays.asList(CURSOR_STYLE_IOS, CURSOR_STYLE_ANDROID,
+                CURSOR_STYLE_LINUX, CURSOR_STYLE_MODERN, CURSOR_STYLE_ARROW).contains(value))
             throw new IllegalArgumentException("Unknown cursor style");
         if ((MOUSE_FOCUS_SINGLE.equals(key) || MOUSE_FOCUS_HOLD.equals(key))
                 && !java.util.Arrays.asList("home", "recents", "back", "exitMouse", "none").contains(value))
