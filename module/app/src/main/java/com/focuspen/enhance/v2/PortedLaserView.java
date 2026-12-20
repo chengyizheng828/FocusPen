@@ -114,15 +114,13 @@ public final class PortedLaserView extends View {
         androidArrowPath.lineTo(0.28f, 0.72f);
         androidArrowPath.lineTo(0f, 0.94f);
         androidArrowPath.close();
-        // Linux/macOS-style stemless rounded arrowhead, tip at (0, 0), head to the bottom-right.
+        // Linux-style stemless arrowhead: a sharp triangle, tip at (0, 0), slightly rounded corners.
         linuxArrowPath.moveTo(0f, 0f);
-        linuxArrowPath.cubicTo(0.04f, 0.03f, 0.10f, 0.12f, 0.16f, 0.24f);
-        linuxArrowPath.cubicTo(0.20f, 0.17f, 0.30f, 0.13f, 0.40f, 0.14f);
-        linuxArrowPath.cubicTo(0.56f, 0.15f, 0.66f, 0.27f, 0.66f, 0.42f);
-        linuxArrowPath.cubicTo(0.66f, 0.58f, 0.55f, 0.69f, 0.40f, 0.69f);
-        linuxArrowPath.cubicTo(0.28f, 0.69f, 0.19f, 0.62f, 0.15f, 0.52f);
-        linuxArrowPath.cubicTo(0.11f, 0.42f, 0.08f, 0.30f, 0.05f, 0.18f);
-        linuxArrowPath.cubicTo(0.03f, 0.10f, 0.01f, 0.04f, 0f, 0f);
+        linuxArrowPath.cubicTo(0.18f, 0.10f, 0.42f, 0.28f, 0.66f, 0.46f);
+        linuxArrowPath.cubicTo(0.72f, 0.50f, 0.73f, 0.55f, 0.69f, 0.59f);
+        linuxArrowPath.cubicTo(0.58f, 0.68f, 0.47f, 0.78f, 0.38f, 0.87f);
+        linuxArrowPath.cubicTo(0.34f, 0.91f, 0.29f, 0.90f, 0.27f, 0.86f);
+        linuxArrowPath.cubicTo(0.17f, 0.62f, 0.08f, 0.32f, 0f, 0f);
         linuxArrowPath.close();
         shapeAnimator.setDuration(135);
         shapeAnimator.addUpdateListener(animator -> {
@@ -216,7 +214,7 @@ public final class PortedLaserView extends View {
         canvas.drawPath(path, cursorOutline);
         if (drag > 0f) {
             // A grip mark signals dragging, positioned inside each arrow's body.
-            float gx = arrowStyle == 2 ? 0.38f : 0.22f, gy = arrowStyle == 2 ? 0.40f : 0.43f;
+            float gx = arrowStyle == 2 ? 0.42f : 0.22f, gy = arrowStyle == 2 ? 0.48f : 0.43f;
             cursorOutline.setStyle(Paint.Style.FILL);
             cursorOutline.setAlpha(Math.round(CURSOR_ALPHA * drag));
             canvas.drawCircle(gx, gy, 0.10f, cursorOutline);
