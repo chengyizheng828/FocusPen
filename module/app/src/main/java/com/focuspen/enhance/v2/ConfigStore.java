@@ -30,9 +30,9 @@ final class ConfigStore {
                     ConfigSpec.timingFromLegacy(p.getAll().get(ConfigSpec.LONG_PRESS)));
             // Before schema 12 these were fixed directions, never user assignments.
             if (schema < 12) e.putString("button1Short", "none").putString("button2Short", "none");
-            if (schema < 16) { e.putInt(ConfigSpec.MOUSE_SPEED, 70); e.putString(ConfigSpec.MOUSE_LEFT, "touch"); e.putString(ConfigSpec.MOUSE_RIGHT, "back"); }
+            if (schema < 16) { e.putInt(ConfigSpec.MOUSE_SPEED, ConfigSpec.MOUSE_SPEED_DEFAULT); e.putString(ConfigSpec.MOUSE_LEFT, "touch"); e.putString(ConfigSpec.MOUSE_RIGHT, "back"); }
             if (schema < 17) { e.putString(ConfigSpec.MOUSE_FOCUS_SINGLE, "home"); e.putString(ConfigSpec.MOUSE_FOCUS_DOUBLE, "recents"); e.putString(ConfigSpec.MOUSE_FOCUS_HOLD, "exitMouse"); }
-            if (schema < 18) { e.putBoolean(ConfigSpec.MOUSE_ACCEL, true); e.putInt(ConfigSpec.MOUSE_ACCEL_MIN, 55); e.putInt(ConfigSpec.MOUSE_ACCEL_MAX, 260); }
+            if (schema < 18) { e.putBoolean(ConfigSpec.MOUSE_ACCEL, true); e.putInt(ConfigSpec.MOUSE_ACCEL_MIN, ConfigSpec.MOUSE_FINE_DEFAULT); e.putInt(ConfigSpec.MOUSE_ACCEL_MAX, ConfigSpec.MOUSE_FAST_DEFAULT); }
             if (schema < 19) e.putString(ConfigSpec.MOUSE_FOCUS_TRIPLE, "wheel");
             if (schema < 20) { e.putString(ConfigSpec.MOUSE_FOCUS_DOUBLE, "wheel"); e.putString(ConfigSpec.MOUSE_FOCUS_SINGLE, "none"); }
             e.putString("button3Short", "native").putString("button3Long", "native");

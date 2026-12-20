@@ -399,8 +399,8 @@ final class PenMouse {
     }
 
     private float speedFactor() {
-        try { return Math.max(10, Math.min(150, config == null ? 100 : config.get().number(ConfigSpec.MOUSE_SPEED))) / 100f; }
-        catch (Throwable failure) { return 1f; }
+        try { return Math.max(10, Math.min(150, config == null ? ConfigSpec.MOUSE_SPEED_DEFAULT : config.get().number(ConfigSpec.MOUSE_SPEED))) / 100f; }
+        catch (Throwable failure) { return ConfigSpec.MOUSE_SPEED_DEFAULT / 100f; }
     }
 
     private boolean accelEnabled() {
@@ -419,13 +419,13 @@ final class PenMouse {
         float instant = (float) Math.hypot(dx, dy) / dt;
         velocity = velocity * 0.75f + instant * 0.25f;
         lastMotionAt = now;
-        float low = 0.55f, high = 2.6f;
+        float low = ConfigSpec.MOUSE_FINE_DEFAULT / 100f, high = ConfigSpec.MOUSE_FAST_DEFAULT / 100f;
         try {
             ConfigSnapshot snapshot = config.get();
             low = Math.max(0.2f, Math.min(1f, snapshot.number(ConfigSpec.MOUSE_ACCEL_MIN) / 100f));
-            high = Math.max(1f, Math.min(5f, snapshot.number(ConfigSpec.MOUSE_ACCEL_MAX) / 100f));
+            high = Math.max(ConfigSpec.MOUSE_FAST_MIN, Math.min(ConfigSpec.MOUSE_FAST_LEGACY_MAX, snapshot.number(ConfigSpec.MOUSE_ACCEL_MAX))) / 100f;
         } catch (Throwable failure) { }
-        if (high < low) { float swap = low; low = high; high = swap; }
+        high = Math.max(low, high);
         float shape = (float) (Math.log1p(velocity / 0.15f) / Math.log1p(2.16f / 0.15f));
         shape = Math.max(0f, Math.min(1f, shape));
         return low + (high - low) * shape;

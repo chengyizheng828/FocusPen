@@ -148,6 +148,17 @@ public class ConfigStoreTest {
   try{ConfigStore.restore(restore,incoming);throw new AssertionError("incomplete backup accepted");}catch(IllegalArgumentException expected){}
   check(before.equals(restore.prefs.values),"incomplete import mutated settings");
   System.out.println("Atomic full-config restore, one revision, invalid/incomplete preservation PASS");
+  Context fresh=new Context();
+  ConfigSnapshot defaults=ConfigSnapshot.parse(ConfigStore.read(fresh));
+  check(defaults.number(ConfigSpec.MOUSE_SPEED)==50&&defaults.number(ConfigSpec.MOUSE_ACCEL_MIN)==35
+    &&defaults.number(ConfigSpec.MOUSE_ACCEL_MAX)==100&&defaults.number(ConfigSpec.MOUSE_CURSOR_SIZE)==18,
+    "Fresh install must use the recommended mouse defaults");
+  ConfigStore.write(fresh,ConfigSpec.MOUSE_ACCEL_MAX,60);
+  check(ConfigSnapshot.parse(ConfigStore.read(fresh)).number(ConfigSpec.MOUSE_ACCEL_MAX)==60,"New slower rapid limit rejected");
+  for(int saved:new int[]{260,500}) {
+   ConfigStore.write(fresh,ConfigSpec.MOUSE_ACCEL_MAX,saved);
+   check(ConfigSnapshot.parse(ConfigStore.read(fresh)).number(ConfigSpec.MOUSE_ACCEL_MAX)==saved,"Legacy speed limit lost");
+  }
   bootInput();
  }
  static void bootInput(){

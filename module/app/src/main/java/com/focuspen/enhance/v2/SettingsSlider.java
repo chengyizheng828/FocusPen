@@ -35,9 +35,29 @@ final class SettingsSlider {
             title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
             row.addView(value, new LinearLayout.LayoutParams(-2, -2));
         }
+        // The host seekbar layout has no summary view. Add one using the native title's color,
+        // and hide it on reuse for sliders whose preference has no summary.
+        if (row.getParent() instanceof LinearLayout column && column.getOrientation() == LinearLayout.VERTICAL) {
+            CharSequence description = (CharSequence) XposedHelpers.callMethod(pref, "getSummary");
+            TextView summary = column.findViewWithTag("focuspen.slider.summary");
+            if (summary == null && description != null && description.length() > 0) {
+                summary = new TextView(context);
+                summary.setTag("focuspen.slider.summary");
+                summary.setTextSize(14);
+                summary.setTextColor(title.getTextColors());
+                summary.setAlpha(.6f);
+                column.addView(summary, column.indexOfChild(row) + 1, new LinearLayout.LayoutParams(-1, -2));
+            }
+            if (summary != null) {
+                summary.setText(description);
+                summary.setVisibility(description == null || description.length() == 0 ? View.GONE : View.VISIBLE);
+            }
+        }
         String key = (String) XposedHelpers.callMethod(pref, "getKey");
         boolean timing = key.endsWith(ConfigSpec.TIMING);
-        boolean percent = key.endsWith(ConfigSpec.AUDIO_VOLUME);
+        boolean percent = key.endsWith(ConfigSpec.AUDIO_VOLUME) || key.endsWith(ConfigSpec.MOUSE_SPEED)
+                || key.endsWith(ConfigSpec.MOUSE_ACCEL_MIN) || key.endsWith(ConfigSpec.MOUSE_ACCEL_MAX);
+        boolean cursorSize = key.endsWith(ConfigSpec.MOUSE_CURSOR_SIZE);
         SeekBar seek = root.findViewById(GuideNative.resource(context, "id", "seekbar"));
         if (seek == null || dragging(pref)) return;
         int min = XposedHelpers.getIntField(pref, "c");
@@ -64,7 +84,7 @@ final class SettingsSlider {
         seek.setProgressDrawable(rail);
         TextView display = value;
         IntConsumer preview = number -> {
-            String label = number + (percent ? "%" : " ms");
+            String label = number + (percent ? "%" : cursorSize ? " dp" : " ms");
             display.setText(label); seek.setStateDescription(label); seek.invalidate();
         };
         preview.accept(current);

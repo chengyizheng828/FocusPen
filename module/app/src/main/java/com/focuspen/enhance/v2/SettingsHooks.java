@@ -24,6 +24,7 @@ import de.robv.android.xposed.XposedBridge;
 /** Native preferences; hook signatures are checked independently of host version. */
 final class SettingsHooks {
     private static final String PREFIX = "focuspen.v2.", PAGE = PREFIX + "page";
+    private static final String RESET_KEYS_SCROLL = PREFIX + "resetKeysScroll";
     private static final String SUBPAGE = "com.miui.miinput.stylus.StylusPinchSettingsActivity";
     private static final Map<Object, Binding> bindings = new WeakHashMap<>();
     private static final Map<Object, String> childPages = new WeakHashMap<>();
@@ -76,6 +77,19 @@ final class SettingsHooks {
                 if(!childPages.containsKey(p.thisObject))return;
                 android.view.View list=(android.view.View)call(p.thisObject,"getListView");
                 if(list==null)return;
+                Activity a = activity(p.thisObject);
+                if (a != null && a.getIntent().getBooleanExtra(RESET_KEYS_SCROLL, false)) {
+                    a.getIntent().removeExtra(RESET_KEYS_SCROLL);
+                    // The host restores the old page's RecyclerView position during recreation.
+                    // Reset once after layout, so the new settings page opens at its heading.
+                    list.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        @Override public boolean onPreDraw() {
+                            list.getViewTreeObserver().removeOnPreDrawListener(this);
+                            if (list.canScrollVertically(-1)) list.scrollBy(0, -list.getHeight() * 8);
+                            return true;
+                        }
+                    });
+                }
                 Runnable fit=()->{
                     boolean scroll=list.canScrollVertically(1)||list.canScrollVertically(-1);
                     list.setNestedScrollingEnabled(scroll);
@@ -363,7 +377,10 @@ final class SettingsHooks {
         if (!page.equals(a.getIntent().getStringExtra(PAGE))) {
             // MIUIX coordinates the list with the overlay toolbar during view creation.
             // Recreate the native page so a previous list's scroll/toolbar state cannot leak.
-            a.setIntent(new Intent(a.getIntent()).putExtra(PAGE, page));
+            Intent next = new Intent(a.getIntent()).putExtra(PAGE, page);
+            if (page.equals("keys") || page.equals("keysMouse") || page.equals("keysMouseGuide"))
+                next.putExtra(RESET_KEYS_SCROLL, true);
+            a.setIntent(next);
             a.recreate();
             return;
         }
@@ -504,7 +521,13 @@ final class SettingsHooks {
             for (int i = 0; i < actionList.size(); i++) { values[i] = actionList.get(i).id; labels[i] = actionList.get(i).label; }
             choices(b, screen, page, page.startsWith("pro")?"焦点笔 Pro":title(page), values, labels, null);
         } else {
-            Object group = category(c, screen, page + ".settings", title(page));
+            String groupTitle = switch (page) {
+                case "keys" -> "总开关";
+                case "keysMouse" -> "按键作用";
+                case "keysMouseGuide" -> "进入与退出";
+                default -> title(page);
+            };
+            Object group = category(c, screen, page + ".settings", groupTitle);
             switch (page) {
                 case "ring": {
                     toggle(b, group, ConfigSpec.RING, "启用弧形菜单", "弹出时取笔尖位置与朝向；点击图标执行，点击浮窗外取消");
@@ -524,63 +547,87 @@ final class SettingsHooks {
                     information(c, group, "preview.position", "固定圆环样式", "圆环内部透明，小范围向外泛光；离开感应范围后自动收起");
                     break;
                 case "keys": {
-                    toggle(b, group, ConfigSpec.KEYS, "启用按键增强", "标准版按键与 Pro 手势使用自定义设置");
-                    slider(b, group, ConfigSpec.TIMING, "按键识别时间", 100, 400, 1);
+                    toggle(b, group, ConfigSpec.KEYS, "启用按键增强", null);
+                    Object timing = slider(b, group, ConfigSpec.TIMING, "按键识别时间", 100, 400, 1);
+                    call(timing, "setSummary", "短按会稍作等待以区分长按/双击");
+
                     ArrayList<PenAction> actions = new ArrayList<>();
                     for (PenAction action : PenAction.values()) if (action != PenAction.NATIVE) actions.add(action);
                     String[] actionIds = actions.stream().map(action -> action.id).toArray(String[]::new);
                     String[] actionLabels = actions.stream().map(action -> action.label).toArray(String[]::new);
-                    for (int button = 1; button <= 3; button++) {
-                        if (button == 3) {
-                            Object buttonGroup=category(c,screen,"focus.help","演示操作");
-                            dropdown(b, buttonGroup, ConfigSpec.LASER_ACTIVATION, "焦点键 · 激光笔模式启用方式",
-                                    new String[]{"hold","toggle"},new String[]{"按住开启","按住切换"},
-                                    new String[]{"按住显示激光，松开隐藏","长按一次开启，再长按一次关闭"});
-                            information(c,buttonGroup,"focus.color","演示中切换颜色","激光或圈注时，短按速记键切换上一色，短按截图键切换下一色。已有笔迹保持原色。");
-                            Object mouseGroup=category(c,screen,"focus.mouse","鼠标模式");
-                            information(c,mouseGroup,"focus.mouse.keys","三个按键说明","速记键、截图键是笔身侧键（即系统全局按键设置中的两枚侧键）；焦点键是笔上独立的焦点按键，用于激光、圈注与鼠标模式。下方每项都标明了对应哪个按键。");
-                            command(c,mouseGroup,"focus.mouse.enter","启用鼠标模式","点击立即启用或退出；空闲时双击焦点键进入，退出默认改为长按焦点键",()->{
-                                Bundle reply=c.getContentResolver().call(ConfigProvider.URI,"toggleMouse",null,null);
-                                if(reply==null||!reply.getBoolean("sent"))Toast.makeText(c,"鼠标模式尚未就绪，请确认系统输入已连接",Toast.LENGTH_SHORT).show();
-                            });
-                            information(c,mouseGroup,"focus.mouse.buttons","点击与拖动","速记键默认为触摸指针（按住移动等于手指拖动，评论区可滑动，与手指一致支持边缘返回和底部小白条），截图键默认为返回键；均可在下方切换为鼠标左右键。切换应用、窗口、状态栏或解锁时保持鼠标模式，息屏时退出。");
-                            slider(b, mouseGroup, ConfigSpec.MOUSE_SPEED, "鼠标指针速度（焦点笔控制光标）", 10, 150, 5);
-                            slider(b, mouseGroup, ConfigSpec.MOUSE_CURSOR_SIZE, "光标大小（dp）",
-                                    ConfigSpec.CURSOR_SIZE_MIN, ConfigSpec.CURSOR_SIZE_MAX, 1);
-                            toggle(b, mouseGroup, ConfigSpec.UU_PEN_AXIS_FIX, "UU 远程轴向补偿",
-                                    "电脑端光标左右和上下互换时开启，仅转换 UU 捕获到的焦点笔鼠标位移");
-                            toggle(b, mouseGroup, ConfigSpec.MOUSE_ACCEL, "动态指针速度", "根据移动快慢实时变速：慢速按下方精细速度执行，快速滑动最高到下方快速上限，兼顾快速移动与精细操作");
-                            slider(b, mouseGroup, ConfigSpec.MOUSE_ACCEL_MIN, "动态速度 · 精细速度（%）", 20, 100, 5);
-                            slider(b, mouseGroup, ConfigSpec.MOUSE_ACCEL_MAX, "动态速度 · 快速上限（%）", 100, 500, 10);
-                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_LEFT, "速记键 · 鼠标模式下的作用",
-                                    new String[]{"touch","left"}, new String[]{"触摸指针","鼠标左键"},
-                                    new String[]{"按住并移动等于手指拖动，评论区可滑动，支持边缘返回和小白条","标准鼠标左键"});
-                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_RIGHT, "截图键 · 鼠标模式下的作用",
-                                    new String[]{"back","right"}, new String[]{"返回键","鼠标右键"},
-                                    new String[]{"按下为返回，按住等同长按返回","标准鼠标右键"});
-                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_FOCUS_SINGLE, "焦点键 · 单击（鼠标模式下）",
-                                    new String[]{"home","recents","back","none"},
-                                    new String[]{"回到桌面","多任务","返回键","无"},
-                                    new String[]{"鼠标模式下单击焦点键：回到桌面","鼠标模式下单击焦点键：打开多任务","鼠标模式下单击焦点键：执行返回","鼠标模式下单击焦点键：不执行操作"});
-                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_FOCUS_DOUBLE, "焦点键 · 双击（鼠标模式下）",
-                                    new String[]{"wheel","recents","home","back","exitMouse","none"},
-                                    new String[]{"滚轮模式","多任务","回到桌面","返回键","退出鼠标模式","无"},
-                                    new String[]{"鼠标模式下双击焦点键：进入/退出滚轮模式（滚轮模式内速记键上滚、截图键下滚，长按持续滚动）","鼠标模式下双击焦点键：打开多任务","鼠标模式下双击焦点键：回到桌面","鼠标模式下双击焦点键：执行返回","鼠标模式下双击焦点键：退出鼠标模式","鼠标模式下双击焦点键：不执行操作"});
-                            dropdown(b, mouseGroup, ConfigSpec.MOUSE_FOCUS_HOLD, "焦点键 · 长按（鼠标模式下）",
-                                    new String[]{"exitMouse","home","recents","back","none"},
-                                    new String[]{"退出鼠标模式","回到桌面","多任务","返回键","无"},
-                                    new String[]{"鼠标模式下长按焦点键：退出鼠标模式","鼠标模式下长按焦点键：回到桌面","鼠标模式下长按焦点键：打开多任务","鼠标模式下长按焦点键：执行返回","鼠标模式下长按焦点键：不执行操作"});
-                            information(c,mouseGroup,"focus.mouse.wheel","滚轮模式怎么用","鼠标模式下双击焦点键进入：速记键点一下向上滚、长按连续上滚；截图键点一下向下滚、长按连续下滚；再双击焦点键退出滚轮模式（笔悬停不动，只滚动页面）。");
-                            continue;
-                        }
+                    for (int button = 1; button <= 2; button++) {
                         Object buttonGroup = category(c, screen, "keys.button" + button, buttonName(button));
                         for (String suffix : new String[]{"Short", "Long", "Double"}) {
                             String key = "button" + button + suffix;
-                            dropdown(b, buttonGroup, key, buttonName(button) + " · " + (suffix.equals("Short") ? "单击" : suffix.equals("Long") ? "长按" : "快速双击"),
-                                    actionIds, actionLabels, null);
+                            String gesture = suffix.equals("Short") ? "单击" : suffix.equals("Long") ? "长按" : "快速双击";
+                            dropdown(b, buttonGroup, key, gesture, actionIds, actionLabels, null);
                         }
                     }
-                    information(c, group, "keys.timing", "短按响应", "为区分长按和快速双击，部分短按会稍后响应。识别为长按或双击后，不再触发短按。");
+                    Object focusGroup = category(c, screen, "keys.button3", "焦点键");
+                    dropdown(b, focusGroup, ConfigSpec.LASER_ACTIVATION, "激光笔启用方式",
+                            new String[]{"hold", "toggle"}, new String[]{"按住开启", "按住切换"}, null);
+                    information(c, focusGroup, "focus.color", "演示中切换颜色", "速记键上一色 / 截图键下一色");
+
+                    Object mouseGroup = category(c, screen, "focus.mouse", "鼠标模式");
+                    command(c, mouseGroup, "focus.mouse.enter", "进入鼠标模式", "点击启用或退出；空闲时双击焦点键进入", () -> {
+                        Bundle reply = c.getContentResolver().call(ConfigProvider.URI, "toggleMouse", null, null);
+                        if (reply == null || !reply.getBoolean("sent"))
+                            Toast.makeText(c, "鼠标模式尚未就绪，请确认系统输入已连接", Toast.LENGTH_SHORT).show();
+                    });
+                    Object mouseSettings = navigation(c, mouseGroup, "keysMouse", "鼠标模式设置", null);
+                    call(mouseSettings, "setSummary", "按键作用、指针速度与滚轮");
+                    break;
+                }
+                case "keysMouse": {
+                    dropdown(b, group, ConfigSpec.MOUSE_LEFT, "速记键",
+                            new String[]{"touch", "left"}, new String[]{"触摸指针", "鼠标左键"}, null);
+                    dropdown(b, group, ConfigSpec.MOUSE_RIGHT, "截图键",
+                            new String[]{"back", "right"}, new String[]{"返回键", "鼠标右键"}, null);
+                    dropdown(b, group, ConfigSpec.MOUSE_FOCUS_SINGLE, "焦点键 · 单击",
+                            new String[]{"home", "recents", "back", "none"},
+                            new String[]{"回到桌面", "多任务", "返回键", "无"}, null);
+                    dropdown(b, group, ConfigSpec.MOUSE_FOCUS_DOUBLE, "焦点键 · 双击",
+                            new String[]{"wheel", "recents", "home", "back", "exitMouse", "none"},
+                            new String[]{"滚轮模式", "多任务", "回到桌面", "返回键", "退出鼠标模式", "无"}, null);
+                    dropdown(b, group, ConfigSpec.MOUSE_FOCUS_HOLD, "焦点键 · 长按",
+                            new String[]{"exitMouse", "home", "recents", "back", "none"},
+                            new String[]{"退出鼠标模式", "回到桌面", "多任务", "返回键", "无"}, null);
+
+                    Object pointer = category(c, screen, "mouse.pointer", "指针");
+                    mouseSlider(b, pointer, ConfigSpec.MOUSE_SPEED, "指针速度", 20, 100, 5);
+                    toggle(b, pointer, ConfigSpec.MOUSE_ACCEL, "动态指针速度", "根据移动快慢自动调节速度");
+                    Object min = mouseSlider(b, pointer, ConfigSpec.MOUSE_ACCEL_MIN, "精细速度", 20, 60, 5);
+                    Object max = mouseSlider(b, pointer, ConfigSpec.MOUSE_ACCEL_MAX, "快速上限", ConfigSpec.MOUSE_FAST_MIN, 160, 5);
+                    b.updates.add(snapshot -> {
+                        boolean visible = snapshot.flag(ConfigSpec.MOUSE_ACCEL);
+                        call(min, "setVisible", visible);
+                        call(max, "setVisible", visible);
+                    });
+                    mouseSlider(b, pointer, ConfigSpec.MOUSE_CURSOR_SIZE, "光标大小", 10, 28, 1);
+
+                    Object usage = category(c, screen, "mouse.usage", "使用说明");
+                    Object wheel = preference(c, "miuix.preference.TextPreference", "focus.mouse.wheel", "滚轮模式", null);
+                    call(wheel, "setSelectable", false);
+                    b.updates.add(snapshot -> call(wheel, "setSummary", "wheel".equals(snapshot.text(ConfigSpec.MOUSE_FOCUS_DOUBLE))
+                            ? "双击焦点键进入，速记键上滚 / 截图键下滚"
+                            : "将焦点键双击设为滚轮模式后使用"));
+                    add(usage, wheel);
+                    Object guideRow = navigation(c, usage, "keysMouseGuide", "鼠标模式使用指南", null);
+                    call(guideRow, "setSummary", "点击与拖动、切换窗口等详细说明");
+
+                    Object experiment = category(c, screen, "mouse.experimental", "实验");
+                    toggle(b, experiment, ConfigSpec.UU_PEN_AXIS_FIX, "UU 远程轴向补偿", "仅转换 UU 捕获的位移");
+                    break;
+                }
+                case "keysMouseGuide": {
+                    information(c, group, "mouse.guide.enter", "进入", "先退出激光或圈注，快速双击焦点键；也可在全局按键设置中点击进入鼠标模式。");
+                    information(c, group, "mouse.guide.exit", "退出", "默认长按焦点键退出，也可通过设置按钮切换。笔归位或息屏时自动退出。");
+                    Object input = category(c, screen, "mouse.guide.input", "点击与拖动");
+                    information(c, input, "mouse.guide.left", "速记键", "默认触摸指针：按住移动等于手指拖动，支持评论区滑动、边缘返回和底部小白条。也可改为标准鼠标左键。");
+                    information(c, input, "mouse.guide.right", "截图键", "默认返回键，按住等同长按返回。也可改为标准鼠标右键。");
+                    information(c, input, "mouse.guide.windows", "切换窗口", "切换应用、窗口、状态栏或解锁时保持鼠标模式。退出时会释放已按下的鼠标键。");
+                    Object rolling = category(c, screen, "mouse.guide.wheel", "滚轮模式");
+                    information(c, rolling, "mouse.guide.scroll", "滚动页面", "将焦点键双击设为滚轮模式后，双击进入或退出。速记键上滚、截图键下滚，点一下滚一格，按住连续滚动。滚动时笔尖无需移动。");
                     break;
                 }
                 case "pro":
@@ -1074,7 +1121,16 @@ final class SettingsHooks {
             for (int i = 0; i < values.length; i++) if (values[i].equals(current)) call(group, "n", prefs.get(i));
         });
     }
-    private static void slider(Binding b, Object group, String key, String title, int min, int max, int step) throws Exception {
+    // The common adjustment range is centered on typical values. If a previous version
+    // saved a legal value outside it, expose that value as well instead of clamping it.
+    private static Object mouseSlider(Binding b, Object group, String key, String title,
+                                      int recommendedMin, int recommendedMax, int step) throws Exception {
+        int current = config.get().number(key);
+        int min = Math.min(recommendedMin, current);
+        int max = Math.max(recommendedMax, current);
+        return slider(b, group, key, title, min, max, step);
+    }
+    private static Object slider(Binding b, Object group, String key, String title, int min, int max, int step) throws Exception {
         Object sliderPreference = preference(b.context, "com.miui.widget.SpeedSeekBarPreference", key, title, null);
         call(sliderPreference, "setLayoutResource", GuideNative.resource(b.context,"layout","miui_seekbar_preference_layout"));
         XposedHelpers.setBooleanField(sliderPreference, "h", false);
@@ -1095,6 +1151,7 @@ final class SettingsHooks {
 
         });
         add(group, sliderPreference);
+        return sliderPreference;
     }
     private static boolean edit(Context c, String key, Object value) {
         try {
@@ -1193,7 +1250,7 @@ final class SettingsHooks {
     private static boolean validPage(String p) {
         if(p==null) return false;
         if(java.util.Arrays.asList(ProBindings.KEYS).contains(p))return true;
-        if(java.util.List.of("ring","preview","keys","pro","rules","guide","content","addContent","selectContent","addProfile","official","templates","addTemplate").contains(p) || p.matches("button[12](Short|Long|Double)") || java.util.Arrays.asList(ConfigSpec.PRO_GESTURES).contains(p)) return true;
+        if(java.util.List.of("ring","preview","keys","keysMouse","keysMouseGuide","pro","rules","guide","content","addContent","selectContent","addProfile","official","templates","addTemplate").contains(p) || p.matches("button[12](Short|Long|Double)") || java.util.Arrays.asList(ConfigSpec.PRO_GESTURES).contains(p)) return true;
         if(p.startsWith("replace:"))return RingContent.validId(p.substring(8));
         if(p.startsWith("position:"))return RingContent.validId(p.substring(9));
         if(p.startsWith("item:")) return RingContent.validId(p.substring(5));
@@ -1209,6 +1266,8 @@ final class SettingsHooks {
     }
     private static String parent(String p) {
         if(p==null) return null;
+        if(p.equals("keysMouse")) return "keys";
+        if(p.equals("keysMouseGuide")) return "keysMouse";
         if(p.equals("content")) return "ring";
         if(p.equals("addContent")) return "ring";
         if(p.startsWith("item:")) return "content";
@@ -1247,6 +1306,7 @@ final class SettingsHooks {
         }
         switch (p) {
             case "ring": return "弧形菜单"; case "preview": return "笔尖预览"; case "keys": return "全局按键设置";case "pro":return "焦点笔 Pro";
+            case "keysMouse": return "鼠标模式设置"; case "keysMouseGuide": return "鼠标模式使用指南";
             case "rules": return "应用配置文件"; case "guide": return "使用指南";
             case "content": case "addContent": return "菜单内容";
             case "addProfile": return "添加应用配置"; case "official": return "灵感速记";

@@ -14,6 +14,9 @@ final class ConfigSpec {
     static final String LASER_ACTIVATION = "laserActivation";
     static final String MOUSE_SPEED = "mouseSpeed", MOUSE_LEFT = "mouseLeft", MOUSE_RIGHT = "mouseRight";
     static final String MOUSE_CURSOR_SIZE = "mouseCursorSize";
+    static final int MOUSE_SPEED_DEFAULT = 50, MOUSE_FINE_DEFAULT = 35, MOUSE_FAST_DEFAULT = 100;
+    // Keep accepting the old legal upper limits so an upgrade does not discard existing settings.
+    static final int MOUSE_FAST_MIN = 60, MOUSE_FAST_LEGACY_MAX = 500;
     static final String UU_PEN_AXIS_FIX = "uuPenAxisFix";
     static final int CURSOR_SIZE_DEFAULT = 18, CURSOR_SIZE_MIN = 8, CURSOR_SIZE_MAX = 30;
     static final String MOUSE_FOCUS_SINGLE = "mouseFocusSingle", MOUSE_FOCUS_DOUBLE = "mouseFocusDouble", MOUSE_FOCUS_HOLD = "mouseFocusHold"; static final String MOUSE_FOCUS_TRIPLE = "mouseFocusTriple";
@@ -38,12 +41,12 @@ final class ConfigSpec {
         v.put(CONTENT, RingContent.DEFAULT);
         v.put(PROFILES, AppProfiles.EMPTY); v.put(SCREEN_OFF, false);
         v.put(SCREEN_OFF_TARGET, "note"); v.put(LASER_ACTIVATION, "hold");
-        v.put(MOUSE_SPEED, 70); v.put(MOUSE_LEFT, "touch"); v.put(MOUSE_RIGHT, "back");
+        v.put(MOUSE_SPEED, MOUSE_SPEED_DEFAULT); v.put(MOUSE_LEFT, "touch"); v.put(MOUSE_RIGHT, "back");
         v.put(MOUSE_CURSOR_SIZE, CURSOR_SIZE_DEFAULT);
         v.put(UU_PEN_AXIS_FIX, false);
         v.put(DIAG_LOG, false);
         v.put(MOUSE_FOCUS_SINGLE, "none"); v.put(MOUSE_FOCUS_DOUBLE, "wheel"); v.put(MOUSE_FOCUS_HOLD, "exitMouse"); v.put(MOUSE_FOCUS_TRIPLE, "wheel");
-        v.put(MOUSE_ACCEL, true); v.put(MOUSE_ACCEL_MIN, 55); v.put(MOUSE_ACCEL_MAX, 260);
+        v.put(MOUSE_ACCEL, true); v.put(MOUSE_ACCEL_MIN, MOUSE_FINE_DEFAULT); v.put(MOUSE_ACCEL_MAX, MOUSE_FAST_DEFAULT);
         for(int i=0;i<ProBindings.KEYS.length;i++)v.put(ProBindings.KEYS[i],ProBindings.DEFAULTS[i]);
         v.put(ProBindings.INTERVAL,360);v.put(ProBindings.HOLD,650);
         v.put("button1Double", "none"); v.put("button2Double", "none");
@@ -95,8 +98,8 @@ final class ConfigSpec {
             throw new IllegalArgumentException("Unknown mouse focus action");
         if (MOUSE_ACCEL_MIN.equals(key) && ((Integer) value < 20 || (Integer) value > 100))
             throw new IllegalArgumentException("Fine-speed factor must be between 20 and 100 percent");
-        if (MOUSE_ACCEL_MAX.equals(key) && ((Integer) value < 100 || (Integer) value > 500))
-            throw new IllegalArgumentException("Boost limit must be between 100 and 500 percent");
+        if (MOUSE_ACCEL_MAX.equals(key) && ((Integer) value < MOUSE_FAST_MIN || (Integer) value > MOUSE_FAST_LEGACY_MAX))
+            throw new IllegalArgumentException("Boost limit must be between 60 and 500 percent");
         int pro=java.util.Arrays.asList(ProBindings.KEYS).indexOf(key);if(pro>=0)ProBindings.validate(pro,(String)value);
         if(ProBindings.INTERVAL.equals(key)&&((Integer)value<220||(Integer)value>600))throw new IllegalArgumentException("Invalid pinch interval");
         if(ProBindings.HOLD.equals(key)&&((Integer)value<300||(Integer)value>1500))throw new IllegalArgumentException("Invalid pinch hold");
