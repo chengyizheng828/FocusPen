@@ -104,14 +104,16 @@ public final class PortedLaserView extends View {
         density = context.getResources().getDisplayMetrics().density;
         cursorRadius = ConfigSpec.CURSOR_SIZE_DEFAULT * density / 2f;
         cursorBorder = density;
-        // Normalized Android-style pointer. The tip is the interaction hotspot, at (0, 0).
+        // iPadOS-style pointer: a rounded teardrop whose tip is the interaction hotspot at (0, 0),
+        // swelling into a circular head toward the bottom-right.
         classicArrowPath.moveTo(0f, 0f);
-        classicArrowPath.lineTo(0.73f, 0.69f);
-        classicArrowPath.lineTo(0.41f, 0.69f);
-        classicArrowPath.lineTo(0.58f, 0.98f);
-        classicArrowPath.lineTo(0.44f, 1f);
-        classicArrowPath.lineTo(0.28f, 0.72f);
-        classicArrowPath.lineTo(0f, 0.94f);
+        classicArrowPath.cubicTo(0.04f, 0.03f, 0.10f, 0.12f, 0.16f, 0.24f);
+        classicArrowPath.cubicTo(0.20f, 0.17f, 0.30f, 0.13f, 0.40f, 0.14f);
+        classicArrowPath.cubicTo(0.56f, 0.15f, 0.66f, 0.27f, 0.66f, 0.42f);
+        classicArrowPath.cubicTo(0.66f, 0.58f, 0.55f, 0.69f, 0.40f, 0.69f);
+        classicArrowPath.cubicTo(0.28f, 0.69f, 0.19f, 0.62f, 0.15f, 0.52f);
+        classicArrowPath.cubicTo(0.11f, 0.42f, 0.08f, 0.30f, 0.05f, 0.18f);
+        classicArrowPath.cubicTo(0.03f, 0.10f, 0.01f, 0.04f, 0f, 0f);
         classicArrowPath.close();
         shapeAnimator.setDuration(135);
         shapeAnimator.addUpdateListener(animator -> {
@@ -189,24 +191,26 @@ public final class PortedLaserView extends View {
     }
 
     private void drawClassicArrow(Canvas canvas, float radius, float drag) {
-        // Use the exact same animated size, opacity and contrast paints as the circular cursor.
+        // iPadOS-style pointer: dark body with a light halo behind it. Uses the exact same
+        // animated size, opacity and contrast paints as the circular cursor, so the black/white
+        // adaptation, transparency and press/drag animations all carry over.
         float size = radius * 2f;
         int save = canvas.save();
         canvas.translate(x, y);
         canvas.scale(size, size);
-        cursorFill.setStyle(Paint.Style.FILL);
+        cursorFill.setStyle(Paint.Style.STROKE);
+        cursorFill.setStrokeJoin(Paint.Join.ROUND);
+        cursorFill.setStrokeWidth(cursorBorder * 2.2f / size);
         canvas.drawPath(classicArrowPath, cursorFill);
-        cursorOutline.setStyle(Paint.Style.STROKE);
-        cursorOutline.setStrokeJoin(Paint.Join.ROUND);
-        cursorOutline.setStrokeWidth(cursorBorder / size);
+        cursorOutline.setStyle(Paint.Style.FILL);
         canvas.drawPath(classicArrowPath, cursorOutline);
         if (drag > 0f) {
-            // An expanding grip mark signals dragging, while retaining the arrow's tip and outline.
+            // A grip mark in the head signals dragging, while retaining the pointer's tip.
             cursorOutline.setStyle(Paint.Style.FILL);
             cursorOutline.setAlpha(Math.round(CURSOR_ALPHA * drag));
-            canvas.drawCircle(0.22f, 0.43f, 0.095f, cursorOutline);
+            canvas.drawCircle(0.40f, 0.42f, 0.11f, cursorOutline);
             cursorFill.setAlpha(Math.round(CURSOR_ALPHA * drag));
-            canvas.drawCircle(0.22f, 0.43f, 0.045f, cursorFill);
+            canvas.drawCircle(0.40f, 0.42f, 0.05f, cursorFill);
         }
         canvas.restoreToCount(save);
     }

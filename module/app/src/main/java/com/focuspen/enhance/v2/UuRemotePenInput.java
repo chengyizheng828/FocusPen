@@ -17,6 +17,7 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -125,7 +126,7 @@ final class UuRemotePenInput {
                 || device.getVendorId() == 0x22 && device.getProductId() == 0x4d80);
     }
 
-    /** Spoof the pen's device identity inside UU so its pen-specific branch never matches.
+    /** Spoof the pen's identity inside UU so its pen-specific branch never matches.
      *  Original values are read through invokeOriginalMethod to avoid hook recursion. */
     private static void hookPenIdentity() {
         try {
@@ -137,30 +138,84 @@ final class UuRemotePenInput {
             XposedBridge.hookMethod(vendor, identityHook("getVendorId"));
             XposedBridge.hookMethod(product, identityHook("getProductId"));
             XposedBridge.hookMethod(sources, identityHook("getSources"));
+            // UU keeps recognising the pen even with the device spoofed, so it must be
+            // looking at event-level or Bluetooth identity as well; cover those too and
+            // log the first caller of each hook to reveal its actual criterion.
+            var toolType = MotionEvent.class.getMethod("getToolType", int.class);
+            var eventSource = MotionEvent.class.getMethod("getSource");
+            var btName = android.bluetooth.BluetoothDevice.class.getMethod("getName");
+            XposedBridge.hookMethod(toolType, identityHook("getToolType"));
+            XposedBridge.hookMethod(eventSource, identityHook("eventSource"));
+            XposedBridge.hookMethod(btName, identityHook("btName"));
         } catch (RuntimeException | ReflectiveOperationException failure) {
             Log.w("FocusPenRemote", "UU pen identity hook unavailable", failure);
         }
     }
 
+    private static final java.util.Set<String> identityLogOnce = new java.util.HashSet<>();
+
+    private static void logIdentityCaller(String method) {
+        if (!identityLogOnce.add(method)) return;
+        StringBuilder trace = new StringBuilder("UU queried " + method + ":");
+        for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
+            String cls = frame.getClassName();
+            if (cls.startsWith("android.") || cls.startsWith("java.") || cls.startsWith("dalvik.")
+                    || cls.startsWith("com.android.") || cls.contains("xposed")) continue;
+            trace.append("\n  at ").append(cls).append('.').append(frame.getMethodName());
+        }
+        Log.i("FocusPenRemote", trace.toString());
+    }
+
+    private static final Map<InputDevice, Boolean> penIdentityCache =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+
     private static XC_MethodHook identityHook(String method) {
         return new XC_MethodHook() {
             @Override protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                if (!hidePen || !(param.thisObject instanceof InputDevice device)) return;
-                Object original = XposedBridge.invokeOriginalMethod(param.method, device, new Object[0]);
+                if (!hidePen) return;
                 switch (method) {
                     case "getName" -> {
-                        if (isPenIdentity(device, original, null, null))
+                        if (param.thisObject instanceof InputDevice device && isPenIdentity(device, null, null, null)) {
+                            logIdentityCaller("InputDevice.getName");
                             param.setResult("Xiaomi Mouse");
+                        }
                     }
                     case "getVendorId" -> {
-                        if (isPenIdentity(device, null, original, null)) param.setResult(0x2717);
+                        if (param.thisObject instanceof InputDevice device && isPenIdentity(device, null, null, null))
+                            param.setResult(0x2717);
                     }
                     case "getProductId" -> {
-                        if (isPenIdentity(device, null, null, original)) param.setResult(0x0801);
+                        if (param.thisObject instanceof InputDevice device && isPenIdentity(device, null, null, null))
+                            param.setResult(0x0801);
                     }
                     case "getSources" -> {
-                        if (isPenIdentity(device, null, null, null))
+                        if (param.thisObject instanceof InputDevice device && isPenIdentity(device, null, null, null)) {
+                            Object original = XposedBridge.invokeOriginalMethod(param.method, device, new Object[0]);
                             param.setResult((Integer) original & ~InputDevice.SOURCE_STYLUS);
+                        }
+                    }
+                    case "getToolType" -> {
+                        Object original = XposedBridge.invokeOriginalMethod(param.method, param.thisObject, param.args);
+                        if ((Integer) original == MotionEvent.TOOL_TYPE_STYLUS
+                                && param.thisObject instanceof MotionEvent event && isPenEvent(event)) {
+                            logIdentityCaller("MotionEvent.getToolType");
+                            param.setResult(MotionEvent.TOOL_TYPE_MOUSE);
+                        }
+                    }
+                    case "eventSource" -> {
+                        Object original = XposedBridge.invokeOriginalMethod(param.method, param.thisObject, param.args);
+                        if (((Integer) original & InputDevice.SOURCE_STYLUS) != 0
+                                && param.thisObject instanceof MotionEvent event && isPenEvent(event)) {
+                            logIdentityCaller("MotionEvent.getSource");
+                            param.setResult((Integer) original & ~InputDevice.SOURCE_STYLUS);
+                        }
+                    }
+                    case "btName" -> {
+                        Object original = XposedBridge.invokeOriginalMethod(param.method, param.thisObject, param.args);
+                        if ("Xiaomi Focus Pen Mouse".equals(original)) {
+                            logIdentityCaller("BluetoothDevice.getName");
+                            param.setResult("Xiaomi Mouse");
+                        }
                     }
                     default -> { }
                 }
@@ -168,15 +223,27 @@ final class UuRemotePenInput {
         };
     }
 
+    private static boolean isPenEvent(MotionEvent event) throws Throwable {
+        InputDevice device = event.getDevice();
+        return device != null && isPenIdentity(device, null, null, null);
+    }
+
     private static boolean isPenIdentity(InputDevice device, Object name, Object vendor, Object product) throws Throwable {
+        Boolean cached = penIdentityCache.get(device);
+        if (cached != null) return cached;
+        boolean pen;
         String realName = name != null ? (String) name
                 : (String) XposedBridge.invokeOriginalMethod(InputDevice.class.getMethod("getName"), device, new Object[0]);
-        if ("Xiaomi Focus Pen Mouse".equals(realName)) return true;
-        int realVendor = vendor != null ? (Integer) vendor
-                : (Integer) XposedBridge.invokeOriginalMethod(InputDevice.class.getMethod("getVendorId"), device, new Object[0]);
-        int realProduct = product != null ? (Integer) product
-                : (Integer) XposedBridge.invokeOriginalMethod(InputDevice.class.getMethod("getProductId"), device, new Object[0]);
-        return realVendor == 0x22 && realProduct == 0x4d80;
+        if ("Xiaomi Focus Pen Mouse".equals(realName)) pen = true;
+        else {
+            int realVendor = vendor != null ? (Integer) vendor
+                    : (Integer) XposedBridge.invokeOriginalMethod(InputDevice.class.getMethod("getVendorId"), device, new Object[0]);
+            int realProduct = product != null ? (Integer) product
+                    : (Integer) XposedBridge.invokeOriginalMethod(InputDevice.class.getMethod("getProductId"), device, new Object[0]);
+            pen = realVendor == 0x22 && realProduct == 0x4d80;
+        }
+        if (penIdentityCache.size() < 32) penIdentityCache.put(device, pen);
+        return pen;
     }
 
     private static void loadSetting(Context app) {
