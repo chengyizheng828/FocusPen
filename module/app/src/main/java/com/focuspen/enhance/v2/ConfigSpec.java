@@ -8,7 +8,8 @@ import java.util.Map;
 final class ConfigSpec {
     // Suspended after device listening feedback. Keep stored fields for backup compatibility.
     static final boolean WRITING_AUDIO_AVAILABLE = false;
-    static final int SCHEMA = 20;
+    static final int SCHEMA = 21;
+    static final String DIAG_LOG = "diagLog";
     static final String SCREEN_OFF_TARGET = "screenOffTarget";
     static final String LASER_ACTIVATION = "laserActivation";
     static final String MOUSE_SPEED = "mouseSpeed", MOUSE_LEFT = "mouseLeft", MOUSE_RIGHT = "mouseRight";
@@ -40,6 +41,7 @@ final class ConfigSpec {
         v.put(MOUSE_SPEED, 70); v.put(MOUSE_LEFT, "touch"); v.put(MOUSE_RIGHT, "back");
         v.put(MOUSE_CURSOR_SIZE, CURSOR_SIZE_DEFAULT);
         v.put(UU_PEN_AXIS_FIX, false);
+        v.put(DIAG_LOG, false);
         v.put(MOUSE_FOCUS_SINGLE, "none"); v.put(MOUSE_FOCUS_DOUBLE, "wheel"); v.put(MOUSE_FOCUS_HOLD, "exitMouse"); v.put(MOUSE_FOCUS_TRIPLE, "wheel");
         v.put(MOUSE_ACCEL, true); v.put(MOUSE_ACCEL_MIN, 55); v.put(MOUSE_ACCEL_MAX, 260);
         for(int i=0;i<ProBindings.KEYS.length;i++)v.put(ProBindings.KEYS[i],ProBindings.DEFAULTS[i]);
@@ -53,7 +55,7 @@ final class ConfigSpec {
         DEFAULTS = Collections.unmodifiableMap(v);
     }
     static boolean hasLegacyDefault(String key) {
-        return MOUSE_CURSOR_SIZE.equals(key) || UU_PEN_AXIS_FIX.equals(key);
+        return MOUSE_CURSOR_SIZE.equals(key) || UU_PEN_AXIS_FIX.equals(key) || DIAG_LOG.equals(key);
     }
     static void validate(String key, Object value) {
         Object expected = DEFAULTS.get(key);
