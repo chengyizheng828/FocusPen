@@ -103,6 +103,10 @@ public final class PortedPresentationWindow implements AutoCloseable {
         submit(() -> view.setCursorSize(sizeDp));
     }
 
+    void setCursorStyle(String style) {
+        submit(() -> view.setCursorStyle(style));
+    }
+
     void setCursorButtons(boolean pressed, boolean dragging) {
         submit(() -> {
             if (mode == PresentationState.Mode.MOUSE) view.setCursorButtons(pressed, dragging);

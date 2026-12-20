@@ -126,24 +126,27 @@ public final class XposedHelpers {
     "com/focuspen/enhance/v2/ConfigSpec.java": """package com.focuspen.enhance.v2;
 final class ConfigSpec {
  static final String KEYS="keys",LASER_ACTIVATION="laserActivation",MOUSE_FOCUS_SINGLE="single",
- MOUSE_FOCUS_DOUBLE="double",MOUSE_FOCUS_HOLD="hold",MOUSE_CURSOR_SIZE="mouseCursorSize";
+ MOUSE_FOCUS_DOUBLE="double",MOUSE_FOCUS_HOLD="hold",MOUSE_CURSOR_SIZE="mouseCursorSize",MOUSE_CURSOR_STYLE="mouseCursorStyle";
 }
 """,
     "com/focuspen/enhance/v2/ConfigSnapshot.java": """package com.focuspen.enhance.v2;
 final class ConfigSnapshot {
- final String activation;ConfigSnapshot(String value){activation=value;}
+ final String activation,style;ConfigSnapshot(String value){this(value,"modern");}ConfigSnapshot(String value,String style){activation=value;this.style=style;}
  boolean inputActionsReady(){return true;}boolean flag(String key){return true;}
  int longPressMs(){return 200;}int doublePressMs(){return 280;}
  int number(String key){return 14;}
  String text(String key){
   if(key.equals(ConfigSpec.MOUSE_FOCUS_DOUBLE))return "exitMouse";
+  if(key.equals(ConfigSpec.MOUSE_CURSOR_STYLE))return style;
   return key.equals(ConfigSpec.LASER_ACTIVATION)?activation:"none";
  }
 }
 """,
     "com/focuspen/enhance/v2/ConfigClient.java": """package com.focuspen.enhance.v2;
 final class ConfigClient {ConfigSnapshot snapshot;ConfigClient(ConfigSnapshot value){snapshot=value;}
- void add(java.util.function.Consumer<ConfigSnapshot> listener){listener.accept(snapshot);}
+ java.util.function.Consumer<ConfigSnapshot> listener;
+ void add(java.util.function.Consumer<ConfigSnapshot> listener){this.listener=listener;listener.accept(snapshot);}
+ void update(ConfigSnapshot value){snapshot=value;listener.accept(value);}
  ConfigSnapshot get(){return snapshot;}}
 """,
     "com/focuspen/enhance/v2/SystemMouseDevice.java": """package com.focuspen.enhance.v2;
@@ -182,7 +185,9 @@ final class PortedPresentationWindow {
  void setColor(int color){new Handler(Looper.MAIN).post(()->log.add("color:"+color));}
  void setArrowCursorEnabled(boolean enabled){}
  void setCursorButtons(boolean pressed,boolean dragging){}
- void setCursorSize(int sizeDp){}
+ String cursorStyle;int cursorSize;
+ void setCursorSize(int sizeDp){cursorSize=sizeDp;}
+ void setCursorStyle(String style){cursorStyle=style;}
  void position(float nextX,float nextY){new Handler(Looper.MAIN).post(()->{
   valid=Float.isFinite(nextX)&&Float.isFinite(nextY)&&nextX>=0&&nextY>=0;
   if(valid){x=nextX;y=nextY;}
@@ -263,6 +268,17 @@ public final class PresentationOwnerTest {
   focus(0,1000,1000);focus(1,1000,1030);focus(0,1100,1100);focus(1,1100,1130);
   mode(PresentationState.Mode.IDLE);
   check(PenMouse.exits==1,"double focus press after context change failed to exit mouse");
+ }
+ static void cursorStyleRefresh() throws Exception {
+  setup("hold");
+  check("modern".equals(PortedPresentationWindow.latest.cursorStyle)&&PortedPresentationWindow.latest.cursorSize==14,"Initial cursor appearance missing");
+  PenPresentation.mouseMode(3);worker();main();mode(PresentationState.Mode.MOUSE);
+  config.update(new ConfigSnapshot("hold","arrow"));worker();main();
+  check("arrow".equals(PortedPresentationWindow.latest.cursorStyle),"Cursor style change did not reach active window");
+  mode(PresentationState.Mode.MOUSE);
+  config.update(new ConfigSnapshot("hold","modern"));worker();main();
+  check("modern".equals(PortedPresentationWindow.latest.cursorStyle),"Returning to modern cursor failed");
+  mode(PresentationState.Mode.MOUSE);
  }
  static void holdAndToggle() throws Exception {
   setup("hold");focus(0,10,10);time(210);mode(PresentationState.Mode.LASER);
@@ -347,7 +363,7 @@ public final class PresentationOwnerTest {
   check(!state().hasInk(),"late ink callback revived clear");
  }
  public static void main(String[] args) throws Exception {
-  shortDoubleLong();idleDoubleMouse();holdAndToggle();mouseViewportRotation();invalidAndScreen();proDrawAndExit();inkAckOrdering();
+  shortDoubleLong();idleDoubleMouse();cursorStyleRefresh();holdAndToggle();mouseViewportRotation();invalidAndScreen();proDrawAndExit();inkAckOrdering();
   System.out.println("Production presentation owner: PASS");
  }
 }

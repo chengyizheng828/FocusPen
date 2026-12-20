@@ -237,13 +237,32 @@ final class SettingsHooks {
                     GuideNative.card(p.thisObject, p.args[0], Integer.parseInt(key.substring(key.lastIndexOf('.') + 1)));
             }
         });
-        register(cl.loadClass("miuix.preference.CheckBoxPreference"),"onBindViewHolder",holder,new XC_MethodHook(){
-            @Override protected void afterHookedMethod(MethodHookParam p){
-                String key=(String)call(p.thisObject,"getKey");if(key==null||!key.startsWith(PREFIX+"pick."))return;
+        register(cl.loadClass("miuix.preference.CheckBoxPreference"), "onBindViewHolder", holder, new XC_MethodHook() {
+            @Override protected void beforeHookedMethod(MethodHookParam p) {
+                String key = (String) call(p.thisObject, "getKey");
+                if (key == null || !key.startsWith(PREFIX) || key.startsWith(PREFIX+"pick.")
+                        || key.startsWith(PREFIX+"profilePick.")) return;
+                android.view.View row = (android.view.View) XposedHelpers.getObjectField(p.args[0], "itemView");
+                p.setObjectExtra("focuspen.switchMotion", SettingsSwitchMotion.beforeBind(p.thisObject, row, key));
+            }
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                SettingsSwitchMotion.afterBind(p.getObjectExtra("focuspen.switchMotion"));
+                String key = (String) call(p.thisObject, "getKey");
+                if(key==null||!key.startsWith(PREFIX+"pick."))return;
                 android.view.View root=(android.view.View)XposedHelpers.getObjectField(p.args[0],"itemView");
                 MenuPickerViews.bind(root,key.substring((PREFIX+"pick.").length()),SettingsHooks::currentContent,(id,position)->edit(root.getContext(),ConfigSpec.CONTENT,currentContent().position(id,position).encode()));
             }
         });
+        try {
+            register(cl.loadClass("miuix.slidingwidget.widget.SlidingButton"), "onTouchEvent", android.view.MotionEvent.class, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (((android.view.MotionEvent) p.args[0]).getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+                        SettingsSwitchMotion.onTouch(p.thisObject);
+                }
+            });
+        } catch (Exception | LinkageError failure) {
+            Log.w("FocusPenSettings", "Switch touch animation handoff unavailable", failure);
+        }
     }
 
     private static void hookOfficialGuide(ClassLoader cl) throws Exception {
@@ -621,6 +640,9 @@ final class SettingsHooks {
                         call(max, "setVisible", visible);
                     });
                     mouseSlider(b, pointer, ConfigSpec.MOUSE_CURSOR_SIZE, "光标大小", 10, 28, 1);
+                    dropdown(b, pointer, ConfigSpec.MOUSE_CURSOR_STYLE, "光标样式",
+                            new String[]{ConfigSpec.CURSOR_STYLE_MODERN, ConfigSpec.CURSOR_STYLE_ARROW},
+                            new String[]{"现代样式", "安卓经典箭头"}, null);
                     break;
                 }
                 case "keysMouseGuide": {

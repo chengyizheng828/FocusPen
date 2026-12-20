@@ -99,13 +99,24 @@ final class PenPresentation {
                 o.submit(()->{if(o.window!=null)o.window.setCursorButtons(pressed,dragging);});
             }
         });
-        config.add(s->o.submit(()->{if(o.window!=null)o.window.setCursorSize(s.number(ConfigSpec.MOUSE_CURSOR_SIZE));}));
+        config.add(s -> o.submit(() -> {
+            if(o.window != null) {
+                o.window.setCursorSize(s.number(ConfigSpec.MOUSE_CURSOR_SIZE));
+                o.window.setCursorStyle(s.text(ConfigSpec.MOUSE_CURSOR_STYLE));
+            }
+        }));
         new Handler(Looper.getMainLooper()).post(()->{
             try {
                 PortedPresentationWindow created=new PortedPresentationWindow(context,epoch->o.submit(()->{
                     if(epoch==o.inkEpoch){o.state.inkStored();o.snapshot=o.state.snapshot();}
                 }));
-                o.submit(()->{o.window=created;created.setCursorSize(config.get().number(ConfigSpec.MOUSE_CURSOR_SIZE));o.render();});
+                o.submit(() -> {
+                    o.window = created;
+                    ConfigSnapshot settings = config.get();
+                    created.setCursorSize(settings.number(ConfigSpec.MOUSE_CURSOR_SIZE));
+                    created.setCursorStyle(settings.text(ConfigSpec.MOUSE_CURSOR_STYLE));
+                    o.render();
+                });
             } catch(Throwable failure){Log.e("FocusPenPresentation","Ported window unavailable",failure);o.submit(o::resetNow);}
         });
     }

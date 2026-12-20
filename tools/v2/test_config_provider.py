@@ -105,7 +105,7 @@ class ConfigStore {
 }""",
     "com/focuspen/enhance/v2/ConfigSpec.java": """package com.focuspen.enhance.v2;
 class ConfigSpec {
- static final String ENABLED="enabled",UU_PEN_AXIS_FIX="uuPenAxisFix";
+ static final String ENABLED="enabled",UU_PEN_AXIS_FIX="uuPenAxisFix",UU_HIDE_PEN="uuHidePen";
  static void validate(String key,Object value){}
 }""",
     "com/focuspen/enhance/v2/BuildConfig.java": """package com.focuspen.enhance.v2;

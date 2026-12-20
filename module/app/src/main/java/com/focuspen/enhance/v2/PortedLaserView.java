@@ -80,6 +80,8 @@ public final class PortedLaserView extends View {
     private final Runnable restoreCursorShape = () -> animateShape(0f);
     private CursorContrastSampler contrastSampler;
     private boolean contrastUnavailable;
+    private boolean classicArrow;
+    private final Path classicArrowPath = new Path();
     private final Paint cursorFill = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint cursorOutline = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
 
@@ -102,6 +104,15 @@ public final class PortedLaserView extends View {
         density = context.getResources().getDisplayMetrics().density;
         cursorRadius = ConfigSpec.CURSOR_SIZE_DEFAULT * density / 2f;
         cursorBorder = density;
+        // Normalized Android-style pointer. The tip is the interaction hotspot, at (0, 0).
+        classicArrowPath.moveTo(0f, 0f);
+        classicArrowPath.lineTo(0.73f, 0.69f);
+        classicArrowPath.lineTo(0.41f, 0.69f);
+        classicArrowPath.lineTo(0.58f, 0.98f);
+        classicArrowPath.lineTo(0.44f, 1f);
+        classicArrowPath.lineTo(0.28f, 0.72f);
+        classicArrowPath.lineTo(0f, 0.94f);
+        classicArrowPath.close();
         shapeAnimator.setDuration(135);
         shapeAnimator.addUpdateListener(animator -> {
             cursorShape = (float) animator.getAnimatedValue();
@@ -159,8 +170,13 @@ public final class PortedLaserView extends View {
         cursorOutline.setColor(Color.argb(CURSOR_ALPHA, outline, outline, outline));
         float drag = Math.max(0f, cursorShape - 1f);
         float radius = cursorRadius * (1f - 0.24f * Math.min(cursorShape, 1f) + 0.42f * drag);
+        if (classicArrow) {
+            drawClassicArrow(canvas, radius, drag);
+            return;
+        }
         canvas.drawCircle(x, y, radius, cursorFill);
         cursorOutline.setStyle(Paint.Style.STROKE);
+        cursorOutline.setStrokeJoin(Paint.Join.MITER);
         cursorOutline.setStrokeWidth(cursorBorder);
         canvas.drawCircle(x, y, radius + cursorBorder * 0.5f, cursorOutline);
         if (drag > 0f) {
@@ -170,6 +186,36 @@ public final class PortedLaserView extends View {
             cursorFill.setAlpha(Math.round(CURSOR_ALPHA * drag));
             canvas.drawCircle(x, y, radius * 0.29f, cursorFill);
         }
+    }
+
+    private void drawClassicArrow(Canvas canvas, float radius, float drag) {
+        // Use the exact same animated size, opacity and contrast paints as the circular cursor.
+        float size = radius * 2f;
+        int save = canvas.save();
+        canvas.translate(x, y);
+        canvas.scale(size, size);
+        cursorFill.setStyle(Paint.Style.FILL);
+        canvas.drawPath(classicArrowPath, cursorFill);
+        cursorOutline.setStyle(Paint.Style.STROKE);
+        cursorOutline.setStrokeJoin(Paint.Join.ROUND);
+        cursorOutline.setStrokeWidth(cursorBorder / size);
+        canvas.drawPath(classicArrowPath, cursorOutline);
+        if (drag > 0f) {
+            // An expanding grip mark signals dragging, while retaining the arrow's tip and outline.
+            cursorOutline.setStyle(Paint.Style.FILL);
+            cursorOutline.setAlpha(Math.round(CURSOR_ALPHA * drag));
+            canvas.drawCircle(0.22f, 0.43f, 0.095f, cursorOutline);
+            cursorFill.setAlpha(Math.round(CURSOR_ALPHA * drag));
+            canvas.drawCircle(0.22f, 0.43f, 0.045f, cursorFill);
+        }
+        canvas.restoreToCount(save);
+    }
+
+    void setCursorStyle(String style) {
+        boolean arrow = ConfigSpec.CURSOR_STYLE_ARROW.equals(style);
+        if (classicArrow == arrow) return;
+        classicArrow = arrow;
+        invalidate();
     }
 
     void setCursorSize(int sizeDp) {
