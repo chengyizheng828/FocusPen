@@ -73,6 +73,7 @@ public final class PortedLaserView extends View {
     private final float cursorBorder;
     private final float density;
     private float cursorShape, cursorTone;
+    private float arrowScale = 1f, arrowScaleStart = 1f, arrowScaleTarget = 1f;
     private boolean darkCursor;
     private long pressedAt;
     private final ValueAnimator shapeAnimator = new ValueAnimator();
@@ -142,6 +143,7 @@ public final class PortedLaserView extends View {
         shapeAnimator.setDuration(135);
         shapeAnimator.addUpdateListener(animator -> {
             cursorShape = (float) animator.getAnimatedValue();
+            arrowScale = arrowScaleStart + (arrowScaleTarget - arrowScaleStart) * animator.getAnimatedFraction();
             invalidate();
         });
         toneAnimator.setDuration(160);
@@ -197,7 +199,7 @@ public final class PortedLaserView extends View {
         float drag = Math.max(0f, cursorShape - 1f);
         float radius = cursorRadius * (1f - 0.24f * Math.min(cursorShape, 1f) + 0.42f * drag);
         if (arrowStyle != 0) {
-            drawArrow(canvas, radius);
+            drawArrow(canvas, cursorRadius * arrowScale);
             return;
         }
         cursorFill.setStyle(Paint.Style.FILL);
@@ -222,6 +224,7 @@ public final class PortedLaserView extends View {
         float size = radius * 2f;
         int save = canvas.save();
         canvas.translate(x, y);
+        canvas.rotate(6f);
         canvas.scale(size, size);
         cursorFill.setStyle(Paint.Style.STROKE);
         cursorFill.setStrokeJoin(Paint.Join.ROUND);
@@ -259,6 +262,10 @@ public final class PortedLaserView extends View {
 
     private void animateShape(float target) {
         shapeAnimator.cancel();
+        // Animate the arrow size directly between states. Drag release must not pass
+        // through the smaller pressed shape on its way back to the resting size.
+        arrowScaleStart = arrowScale;
+        arrowScaleTarget = target == 2f ? 1.18f : target == 1f ? 0.76f : 1f;
         shapeAnimator.setFloatValues(cursorShape, target);
         shapeAnimator.start();
     }
@@ -304,6 +311,7 @@ public final class PortedLaserView extends View {
         shapeAnimator.cancel();
         toneAnimator.cancel();
         cursorShape = cursorTone = 0f;
+        arrowScale = arrowScaleStart = arrowScaleTarget = 1f;
         darkCursor = false;
         super.onDetachedFromWindow();
     }
@@ -328,6 +336,7 @@ public final class PortedLaserView extends View {
             removeCallbacks(restoreCursorShape);
             shapeAnimator.cancel();
             cursorShape = 0f;
+            arrowScale = arrowScaleStart = arrowScaleTarget = 1f;
         }
         updateContrastSampling();
         invalidate();
