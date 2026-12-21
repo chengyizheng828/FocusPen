@@ -626,6 +626,7 @@ final class SettingsHooks {
                     Object experiment = category(c, screen, "mouse.experimental", "实验");
                     toggle(b, experiment, ConfigSpec.UU_PEN_AXIS_FIX, "UU 远程轴向补偿", "仅转换 UU 捕获的位移；与隐藏笔身份二选一");
                     toggle(b, experiment, ConfigSpec.UU_HIDE_PEN, "UU 远程隐藏焦点笔", "对 UU 伪装成普通鼠标，避开其焦点笔分支；开启后轴向补偿不生效");
+                    information(c, experiment, "mouse.uu.notice", "UU 远程兼容性说明", "目前仅竖屏下可正常使用焦点笔。横屏下可能出现光标方向异常，请使用竖屏进行远程操作。");
                     break;
                 }
                 case "mousePointer": {
