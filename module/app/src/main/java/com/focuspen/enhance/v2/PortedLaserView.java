@@ -226,12 +226,12 @@ public final class PortedLaserView extends View {
         canvas.translate(x, y);
         canvas.rotate(-3.5f);
         canvas.scale(size, size);
-        cursorFill.setStyle(Paint.Style.STROKE);
-        cursorFill.setStrokeJoin(Paint.Join.ROUND);
-        cursorFill.setStrokeWidth(cursorBorder * 2.2f / size);
-        canvas.drawPath(path, cursorFill);
-        cursorOutline.setStyle(Paint.Style.FILL);
+        cursorOutline.setStyle(Paint.Style.STROKE);
+        cursorOutline.setStrokeJoin(Paint.Join.ROUND);
+        cursorOutline.setStrokeWidth(cursorBorder * 2.2f / size);
         canvas.drawPath(path, cursorOutline);
+        cursorFill.setStyle(Paint.Style.FILL);
+        canvas.drawPath(path, cursorFill);
         canvas.restoreToCount(save);
     }
 
