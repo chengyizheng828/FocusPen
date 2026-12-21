@@ -224,7 +224,7 @@ public final class PortedLaserView extends View {
         float size = radius * 2f;
         int save = canvas.save();
         canvas.translate(x, y);
-        canvas.rotate(3f);
+        canvas.rotate(-3.5f);
         canvas.scale(size, size);
         cursorFill.setStyle(Paint.Style.STROKE);
         cursorFill.setStrokeJoin(Paint.Join.ROUND);
