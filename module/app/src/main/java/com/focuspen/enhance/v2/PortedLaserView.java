@@ -105,22 +105,37 @@ public final class PortedLaserView extends View {
         density = context.getResources().getDisplayMetrics().density;
         cursorRadius = ConfigSpec.CURSOR_SIZE_DEFAULT * density / 2f;
         cursorBorder = density;
-        // Android-style pointer with a stem. The tip is the interaction hotspot, at (0, 0).
+        // Bibata-Modern rounded pointer (github.com/ful1e5/Bibata_Cursor), tip/hotspot at (0, 0).
         androidArrowPath.moveTo(0f, 0f);
-        androidArrowPath.lineTo(0.73f, 0.69f);
-        androidArrowPath.lineTo(0.41f, 0.69f);
-        androidArrowPath.lineTo(0.58f, 0.98f);
-        androidArrowPath.lineTo(0.44f, 1f);
-        androidArrowPath.lineTo(0.28f, 0.72f);
-        androidArrowPath.lineTo(0f, 0.94f);
+        androidArrowPath.lineTo(0.045f, 0.745f);
+        androidArrowPath.cubicTo(0.046f, 0.781f, 0.051f, 0.813f, 0.060f, 0.839f);
+        androidArrowPath.cubicTo(0.069f, 0.865f, 0.083f, 0.891f, 0.109f, 0.906f);
+        androidArrowPath.cubicTo(0.138f, 0.922f, 0.168f, 0.919f, 0.195f, 0.908f);
+        androidArrowPath.cubicTo(0.221f, 0.897f, 0.247f, 0.876f, 0.273f, 0.850f);
+        androidArrowPath.lineTo(0.803f, 0.320f);
+        androidArrowPath.cubicTo(0.833f, 0.289f, 0.848f, 0.240f, 0.850f, 0.198f);
+        androidArrowPath.cubicTo(0.851f, 0.176f, 0.848f, 0.152f, 0.839f, 0.131f);
+        androidArrowPath.cubicTo(0.831f, 0.109f, 0.814f, 0.087f, 0.787f, 0.077f);
+        androidArrowPath.cubicTo(0.764f, 0.069f, 0.736f, 0.068f, 0.712f, 0.069f);
+        androidArrowPath.cubicTo(0.682f, 0.071f, 0.665f, 0.072f, 0.652f, 0.073f);
+        androidArrowPath.cubicTo(0.565f, 0.077f, 0.500f, 0.076f, 0.443f, 0.055f);
+        androidArrowPath.cubicTo(0.386f, 0.033f, 0.336f, -0.009f, 0.292f, -0.052f);
+        androidArrowPath.cubicTo(0.270f, -0.073f, 0.250f, -0.093f, 0.231f, -0.112f);
+        androidArrowPath.cubicTo(0.214f, -0.128f, 0.193f, -0.146f, 0.172f, -0.155f);
+        androidArrowPath.cubicTo(0.121f, -0.176f, 0.074f, -0.145f, 0.048f, -0.117f);
+        androidArrowPath.cubicTo(0.021f, -0.088f, 0.000f, -0.044f, 0.000f, 0.000f);
         androidArrowPath.close();
-        // Linux-style stemless arrowhead: a sharp triangle, tip at (0, 0), slightly rounded corners.
-        linuxArrowPath.moveTo(0f, 0f);
-        linuxArrowPath.cubicTo(0.18f, 0.10f, 0.42f, 0.28f, 0.66f, 0.46f);
-        linuxArrowPath.cubicTo(0.72f, 0.50f, 0.73f, 0.55f, 0.69f, 0.59f);
-        linuxArrowPath.cubicTo(0.58f, 0.68f, 0.47f, 0.78f, 0.38f, 0.87f);
-        linuxArrowPath.cubicTo(0.34f, 0.91f, 0.29f, 0.90f, 0.27f, 0.86f);
-        linuxArrowPath.cubicTo(0.17f, 0.62f, 0.08f, 0.32f, 0f, 0f);
+        // Bibata-Original crisp pointer, tip/hotspot at (0, 0).
+        linuxArrowPath.moveTo(0.154f, 0.894f);
+        linuxArrowPath.lineTo(0.160f, 0.990f);
+        linuxArrowPath.lineTo(0.228f, 0.922f);
+        linuxArrowPath.lineTo(0.787f, 0.363f);
+        linuxArrowPath.lineTo(0.864f, 0.286f);
+        linuxArrowPath.lineTo(0.755f, 0.289f);
+        linuxArrowPath.lineTo(0.421f, 0.297f);
+        linuxArrowPath.lineTo(0.178f, 0.065f);
+        linuxArrowPath.lineTo(0.098f, -0.012f);
+        linuxArrowPath.lineTo(0.105f, 0.099f);
         linuxArrowPath.close();
         shapeAnimator.setDuration(135);
         shapeAnimator.addUpdateListener(animator -> {
@@ -214,7 +229,7 @@ public final class PortedLaserView extends View {
         canvas.drawPath(path, cursorOutline);
         if (drag > 0f) {
             // A grip mark signals dragging, positioned inside each arrow's body.
-            float gx = arrowStyle == 2 ? 0.42f : 0.22f, gy = arrowStyle == 2 ? 0.48f : 0.43f;
+            float gx = arrowStyle == 2 ? 0.42f : 0.30f, gy = arrowStyle == 2 ? 0.48f : 0.42f;
             cursorOutline.setStyle(Paint.Style.FILL);
             cursorOutline.setAlpha(Math.round(CURSOR_ALPHA * drag));
             canvas.drawCircle(gx, gy, 0.10f, cursorOutline);

@@ -642,7 +642,7 @@ final class SettingsHooks {
                     mouseSlider(b, pointer, ConfigSpec.MOUSE_CURSOR_SIZE, "光标大小", 10, 28, 1);
                     dropdown(b, pointer, ConfigSpec.MOUSE_CURSOR_STYLE, "光标样式",
                             new String[]{ConfigSpec.CURSOR_STYLE_IOS, ConfigSpec.CURSOR_STYLE_ANDROID, ConfigSpec.CURSOR_STYLE_LINUX},
-                            new String[]{"iOS 圆点", "安卓箭头", "Linux 箭头"}, null);
+                            new String[]{"iOS 圆点", "现代圆角", "经典箭头"}, null);
                     break;
                 }
                 case "keysMouseGuide": {
