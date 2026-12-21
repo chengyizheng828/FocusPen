@@ -176,6 +176,13 @@ public final class InputStateTest {
                 require(layout.fits(19.99f,29.99f,980.01f,770.01f), "entire arc and targets remain within safe bounds");
                 for (int i = 0; i < count; i++) require(layout.hit(layout.itemX(i), layout.itemY(i)) == i, "draw and hit coordinates agree");
                 require(layout.hit(layout.x, layout.y) == -1, "center is not an application target");
+                for (int i = 0; i < count; i++) {
+                    float dx = (layout.itemX(i) - layout.x) / layout.radius;
+                    float dy = (layout.itemY(i) - layout.y) / layout.radius;
+                    require(layout.directionHit(dx * 10 * layout.unit, dy * 10 * layout.unit) == -1, "air dead zone");
+                    require(layout.directionHit(dx * 21 * layout.unit, dy * 21 * layout.unit) == i, "air sector beyond dead zone");
+                    require(layout.directionHit(dx * 300 * layout.unit, dy * 300 * layout.unit) == i, "air sector independent of radius");
+                }
             }
         }
         for(int count=1;count<=12;count++) for(int angle=0;angle<360;angle+=15) {

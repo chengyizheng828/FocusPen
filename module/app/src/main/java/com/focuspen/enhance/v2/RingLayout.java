@@ -49,6 +49,21 @@ final class RingLayout {
         for (int i = 0; i < count; i++) if (Math.hypot(px - itemX(i), py - itemY(i)) <= hitRadius) return i;
         return -1;
     }
+    /** Relative movement selects angular sectors, independently of the icon's radial hit area. */
+    int directionHit(float dx, float dy) {
+        if (!Float.isFinite(dx) || !Float.isFinite(dy) || Math.hypot(dx, dy) < 20 * unit) return -1;
+        double direction = Math.atan2(dy, dx);
+        double halfSector = count == 1 ? Math.toRadians(15.5)
+                : sweep / (2.0 * (fullCircle() ? count : count - 1));
+        int nearest = -1;
+        double closest = halfSector + 1e-6;
+        for (int i = 0; i < count; i++) {
+            double delta = direction - angle(i);
+            double distance = Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta)));
+            if (distance < closest) { closest = distance; nearest = i; }
+        }
+        return nearest;
+    }
     boolean fullCircle() { return count == 12; }
     private double angle(int item) { return count == 1 ? start + sweep / 2 : start + sweep * item / (fullCircle() ? count : count - 1); }
     private void check(int item) { if (item < 0 || item >= count) throw new IllegalArgumentException("Unknown ring slot"); }

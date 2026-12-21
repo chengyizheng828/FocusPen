@@ -83,6 +83,7 @@ public final class Rect {
 """,
     "android/util/Log.java": """package android.util;
 public final class Log {
+ public static int i(String tag,String message){return 0;}
  public static int w(String tag,String message,Throwable error){return 0;}
  public static int e(String tag,String message,Throwable error){return 0;}
 }
@@ -308,6 +309,23 @@ public final class PresentationOwnerTest {
   sink.displayId(Display.DEFAULT_DISPLAY);
   mouseMove(0,12,548,424);
  }
+ static void airRingStream() throws Exception {
+  setup("hold");
+  var sink=LaserMotionBridge.sink;
+  var local=new Viewport();local.orientation=Surface.ROTATION_90;
+  var remote=new Viewport();remote.displayId=7;
+  sink.displayViewports(List.of(local,remote));sink.displayId(7);worker();main();
+  List<String> samples=new ArrayList<>();
+  PenPresentation.setAirForward((session,dx,dy)->samples.add(session+":"+dx+":"+dy));
+  PenPresentation.setRingAirSelection(7);worker();main();mode(PresentationState.Mode.IDLE);
+  check(context.broadcasts.get(context.broadcasts.size()-1).mode==1 && sink.canShowPointer(),"held ring must start native stream");
+  sink.move(3,4);worker();main();
+  check(samples.equals(List.of("7:4.0:-3.0")),"air sample routing/rotation: "+samples);
+  PenPresentation.setRingAirSelection(0);worker();main();
+  check(context.broadcasts.get(context.broadcasts.size()-1).mode==0 && !sink.canShowPointer(),"release must stop native stream");
+  sink.move(3,4);worker();main();check(samples.size()==1,"late motion sent after release");
+  PenPresentation.setAirForward(null);sink.displayId(Display.DEFAULT_DISPLAY);worker();main();
+ }
  static void mouseMove(float dx,float dy,float expectedX,float expectedY){
   LaserMotionBridge.sink.move(dx,dy);worker();main();
   var cursor=PenPresentation.cursorPoint();
@@ -363,7 +381,7 @@ public final class PresentationOwnerTest {
   check(!state().hasInk(),"late ink callback revived clear");
  }
  public static void main(String[] args) throws Exception {
-  shortDoubleLong();idleDoubleMouse();cursorStyleRefresh();holdAndToggle();mouseViewportRotation();invalidAndScreen();proDrawAndExit();inkAckOrdering();
+  shortDoubleLong();idleDoubleMouse();cursorStyleRefresh();holdAndToggle();mouseViewportRotation();airRingStream();invalidAndScreen();proDrawAndExit();inkAckOrdering();
   System.out.println("Production presentation owner: PASS");
  }
 }

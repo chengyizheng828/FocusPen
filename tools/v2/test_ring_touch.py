@@ -41,6 +41,7 @@ public class RingTouchTest {
         String click(String id) { if (!active || id==null) return null; active=false; return id; }
     }
     final Session session=new Session();
+    boolean heldSelection;
     long opened=100;
     int executions, closes;
     void close(boolean animate) { session.active=false; closes++; }

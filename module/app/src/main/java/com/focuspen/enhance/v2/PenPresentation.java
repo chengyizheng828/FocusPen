@@ -41,15 +41,29 @@ final class PenPresentation {
     private int device=-1,streamMode=-1;
     private boolean nativeDrawing;
     private volatile boolean screenOn;
-    /** Arc ring is open in SystemUI: keep the ROM forwarding air deltas and pass them on. */
-    private static volatile boolean ringAir;
-    private static volatile java.util.function.Consumer<float[]> airForward;
-    static void setRingAirSelection(boolean open){ringAir=open;}
-    static void setAirForward(java.util.function.Consumer<float[]> forward){airForward=forward;}
+    private static final String AIR_TAG = "FocusPenRingAir";
+    /** Nonzero only while a held ring requests relative movement. */
+    private static volatile long ringAirSession;
+    private static volatile AirForward airForward;
+    interface AirForward { void send(long session, float dx, float dy); }
+    private volatile long reportedAirGate;
+    private long reportedAirMove;
+    static void setRingAirSelection(long session) {
+        OWNER.submit(() -> {
+            if (ringAirSession == session) {
+                if (session != 0) OWNER.updateStreamMode();
+                return;
+            }
+            ringAirSession = session;
+            Log.i(AIR_TAG, "Input air session=" + session + " screenOn=" + OWNER.screenOn);
+            OWNER.updateStreamMode();
+        });
+    }
+    static void setAirForward(AirForward forward) { airForward = forward; }
     private int displayId;
     private List<?> viewports=List.of();
     private Rect frame=new Rect();
-    private int mouseRotation;
+    private int pointerRotation;
     private float x=Float.NaN,y=Float.NaN;
     private boolean arrowCursor;
     private final Runnable tick=()->{
@@ -65,17 +79,18 @@ final class PenPresentation {
     static void install(ClassLoader loader) throws Exception {
         OWNER.loader=loader;
         OWNER.bridge=LaserMotionBridge.install(loader,new LaserMotionBridge.Sink(){
-            public void move(float dx,float dy){OWNER.motion(dx,dy);
-                // While the arc ring is open the pen steers the ring's virtual focus; the
-                // ROM only forwards these air deltas when canShowPointer is true (ringAir).
-                if(ringAir){java.util.function.Consumer<float[]> f=airForward;
-                    if(f!=null)f.accept(new float[]{dx,dy});}}
+            public void move(float dx,float dy){
+                long session = ringAirSession;
+                if (session != 0) OWNER.forwardAir(session, dx, dy);
+                if (session == 0 || OWNER.snapshot.mode() != PresentationState.Mode.IDLE) OWNER.motion(dx,dy);
+            }
             public void setPosition(float x,float y){OWNER.position(x,y);}
             public void getPosition(float[] output){synchronized(OWNER.positionLock){
                 // 鼠标模式：ROM 指针贴图若显示会与系统虚拟鼠标光标叠成双指针、移动时
                 // 来回切换造成闪烁。贴图位置由这里供给，给个屏幕外坐标即可隐形，
                 // 同时 canShowPointer 保持 true 以免 ROM 停发相对位移。
-                if(OWNER.snapshot.mode()==PresentationState.Mode.MOUSE){output[0]=-5000f;output[1]=-5000f;return;}
+                if(OWNER.snapshot.mode()==PresentationState.Mode.MOUSE
+                        || (ringAirSession!=0 && OWNER.snapshot.mode()==PresentationState.Mode.IDLE)){output[0]=-5000f;output[1]=-5000f;return;}
                 output[0]=Float.isFinite(OWNER.x)?OWNER.x:OWNER.frame.exactCenterX();
                 output[1]=Float.isFinite(OWNER.y)?OWNER.y:OWNER.frame.exactCenterY();
             }}
@@ -85,11 +100,20 @@ final class PenPresentation {
             // canShowPointer 不能返回 false：ROM 的指针控制器以它为开关，为 false 时
             // 连隔空相对位移都不再转发，鼠标模式下光标完全不动。鼠标模式下的
             // 双指针"闪烁"改由 getPosition 把贴图画到屏幕外来解决（见下）。
-            public boolean canShowPointer(){return OWNER.screenOn
-                    && (OWNER.snapshot.mode()!=PresentationState.Mode.IDLE || ringAir);}
+            public boolean canShowPointer(){
+                long session = ringAirSession;
+                if (session != 0 && OWNER.reportedAirGate != session) {
+                    OWNER.reportedAirGate = session;
+                    Log.i(AIR_TAG, "Native canShowPointer session=" + session + " screenOn=" + OWNER.screenOn);
+                }
+                return OWNER.screenOn && (OWNER.snapshot.mode()!=PresentationState.Mode.IDLE || session != 0);
+            }
             public void displayId(int id){synchronized(OWNER.positionLock){OWNER.displayId=id;OWNER.updateViewport();}}
             public void displayViewports(List<?> values){synchronized(OWNER.positionLock){OWNER.viewports=List.copyOf(values);OWNER.updateViewport();}}
-            public void screenState(boolean on){OWNER.screenOn=on;if(!on)OWNER.submit(OWNER::resetNow);}
+            public void screenState(boolean on){
+                OWNER.screenOn=on;
+                if(!on) OWNER.submit(() -> { ringAirSession = 0; OWNER.resetNow(); });
+            }
         });
     }
 
@@ -265,21 +289,52 @@ final class PenPresentation {
     private void render(){
         if(window!=null){window.setArrowCursorEnabled(arrowCursor);window.setColor(COLORS[snapshot.colorIndex()]);window.render(snapshot);}
         if(context==null)return;
-        int wanted=snapshot.mode()==PresentationState.Mode.IDLE?0:1;
+        updateStreamMode();
         try {
-            if(streamMode!=wanted){
-                // Ported from LaserPointerController.sendModeToBluetooth. Mode 1
-                // preserves the continuous BLE stream after physical key release.
-                Intent intent=new Intent("com.android.input.laser.LASER_STATE").setPackage("com.xiaomi.bluetooth")
-                        .putExtra("mode",wanted).addFlags(0x10000000);
-                context.sendBroadcast(intent);streamMode=wanted;
-            }
             if(nativeDrawing!=snapshot.drawing()){
                 Object common=XposedHelpers.callStaticMethod(loader.loadClass("com.android.server.input.config.InputCommonConfig"),"getInstance");
                 XposedHelpers.callMethod(common,"setLaserIsDrawing",snapshot.drawing());
                 XposedHelpers.callMethod(common,"flushToNative");nativeDrawing=snapshot.drawing();
             }
         } catch(Throwable failure){Log.w("FocusPenPresentation","Motion capability update failed",failure);}
+    }
+    /** Enable the same continuous BLE feed used by laser/mouse, even with no presentation window. */
+    private void updateStreamMode() {
+        if (context == null) return;
+        int wanted = screenOn && (snapshot.mode()!=PresentationState.Mode.IDLE || ringAirSession!=0) ? 1 : 0;
+        if (streamMode == wanted) return;
+        try {
+            Intent intent = new Intent("com.android.input.laser.LASER_STATE").setPackage("com.xiaomi.bluetooth")
+                    .putExtra("mode", wanted).addFlags(0x10000000);
+            context.sendBroadcast(intent);
+            streamMode = wanted;
+            Log.i(AIR_TAG, "BLE stream mode=" + wanted + " ringSession=" + ringAirSession
+                    + " presentation=" + snapshot.mode());
+        } catch (Throwable failure) { Log.w(AIR_TAG, "BLE stream mode update failed", failure); }
+    }
+
+    private void forwardAir(long session, float dx, float dy) {
+        if (!Float.isFinite(dx) || !Float.isFinite(dy)) return;
+        final float xDelta, yDelta;
+        synchronized (positionLock) {
+            switch (pointerRotation) {
+                case Surface.ROTATION_90 -> { xDelta = dy; yDelta = -dx; }
+                case Surface.ROTATION_180 -> { xDelta = -dx; yDelta = -dy; }
+                case Surface.ROTATION_270 -> { xDelta = -dy; yDelta = dx; }
+                default -> { xDelta = dx; yDelta = dy; }
+            }
+            if (reportedAirMove != session) {
+                reportedAirMove = session;
+                Log.i(AIR_TAG, "Native first move session=" + session + " raw=" + dx + "," + dy
+                        + " rotation=" + pointerRotation + " overlay=" + xDelta + "," + yDelta);
+            }
+        }
+        // Serialize relative events with key-up on the input worker. A late event from
+        // an ended/previous session cannot steer a different ring.
+        submit(() -> {
+            AirForward forward = airForward;
+            if (ringAirSession == session && forward != null) forward.send(session, xDelta, yDelta);
+        });
     }
     // 自绘光标：鼠标模式下把系统光标贴图换成空图标，消除系统贴图与 ROM
     // 指针互斥造成的闪烁；箭头由 PortedPresentationWindow 绘制，跟随与隐藏
@@ -326,7 +381,7 @@ final class PenPresentation {
             if(frame.isEmpty())return;
             if(!Float.isFinite(x)||!Float.isFinite(y)){x=frame.exactCenterX();y=frame.exactCenterY();}
             // Convert only the ROM pointer display's deltas to the tablet overlay's axes.
-            switch(fromRom?mouseRotation:Surface.ROTATION_0){
+            switch(fromRom?pointerRotation:Surface.ROTATION_0){
                 case Surface.ROTATION_90 -> position(x+dy,y-dx);
                 case Surface.ROTATION_180 -> position(x-dx,y-dy);
                 case Surface.ROTATION_270 -> position(x-dy,y+dx);
@@ -369,7 +424,7 @@ final class PenPresentation {
             if(id==Display.DEFAULT_DISPLAY)local=viewport;
         }
         Object overlay=mouse?local:target;
-        mouseRotation=mouse&&local!=null&&target!=null
+        pointerRotation=local!=null&&target!=null
                 ? Math.floorMod(XposedHelpers.getIntField(local,"orientation")
                         -XposedHelpers.getIntField(target,"orientation"),4)
                 : Surface.ROTATION_0;

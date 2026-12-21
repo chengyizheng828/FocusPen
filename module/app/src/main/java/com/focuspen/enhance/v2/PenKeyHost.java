@@ -301,8 +301,14 @@ final class PenKeyHost {
             }
             if ("uiState".equals(event)) {
                 uiSeen = SystemClock.uptimeMillis(); uiReady = b.getBoolean("ready");
-                synchronized (lock) { arbiter.ring(b.getBoolean("ring"), b.getBoolean("hold"), b.getInt("button", 1)); }
-                PenPresentation.setRingAirSelection(b.getBoolean("ring"));
+                int opener = b.getInt("button", 1);
+                boolean air;
+                synchronized (lock) {
+                    arbiter.ring(b.getBoolean("ring"), b.getBoolean("hold"), opener);
+                    air = b.getBoolean("ring") && b.getBoolean("hold") && b.getBoolean("air")
+                            && opener >= 1 && opener <= 2 && down[opener] != null;
+                }
+                PenPresentation.setRingAirSelection(air ? b.getLong("airSession") : 0);
             }
         }, config::refresh);
         handler = bus.worker;
@@ -326,9 +332,17 @@ final class PenKeyHost {
         writingAudioGate.updateScreen(power.isInteractive());
         writingAudioGate.updateLocked(locked());
         PenPresentation.bind(c,config,handler,()->power.isInteractive()&&!dockBlocked);
-        PenPresentation.setAirForward(delta->{
-            Bundle b=new Bundle(); b.putFloat("dx",delta[0]); b.putFloat("dy",delta[1]);
-            bus.send(RuntimeBus.UI,"airDelta",b);
+        PenPresentation.setAirForward(new PenPresentation.AirForward() {
+            private long reportedSession;
+            @Override public void send(long session, float dx, float dy) {
+                Bundle b = new Bundle(); b.putLong("session", session); b.putFloat("dx", dx); b.putFloat("dy", dy);
+                boolean sent = bus.send(RuntimeBus.UI, "airDelta", b);
+                if (reportedSession != session) {
+                    reportedSession = session;
+                    Log.i("FocusPenRingAir", "Input first airDelta sent=" + sent + " session=" + session);
+                }
+                if (!sent) PenPresentation.setRingAirSelection(0);
+            }
         });
         try { new SystemPenMotion(context,config,bus,writingAudioGate); }
         catch(Throwable failure) { Log.e("FocusPenMotion","Cannot initialize pointer observer",failure); }
@@ -559,8 +573,14 @@ final class PenKeyHost {
         if ((effect.kind() == KeyArbiter.Kind.ACTION || effect.kind() == KeyArbiter.Kind.DOUBLE_ACTION) && effect.action() == PenAction.RING)
             arbiter.ring(true, false, effect.button());
         handler.post(() -> {
-            if(!event.equals("cancel") && !current(target)) return;
-            if (!bus.send(RuntimeBus.UI, event, b)) {
+            boolean endsAir = event.equals("cancel") || (event.equals("release") && effect.action() == PenAction.RING);
+            if(!event.equals("cancel") && !current(target)) {
+                if (endsAir) PenPresentation.setRingAirSelection(0);
+                return;
+            }
+            boolean sent = bus.send(RuntimeBus.UI, event, b);
+            if (endsAir) PenPresentation.setRingAirSelection(0);
+            if (!sent) {
                 synchronized (lock) { arbiter.ring(false, false, effect.button()); }
                 Log.w("FocusPenKeys", "Action unavailable; managed gesture retained button=" + effect.button() + " action=" + effect.action().id);
             }
@@ -656,7 +676,10 @@ final class PenKeyHost {
             arbiter.cancel(!closeRing); java.util.Arrays.fill(tapDown,null); java.util.Arrays.fill(tapUp,null);java.util.Arrays.fill(tapEvents,null);
             if (handler != null) handler.removeCallbacks(timer);
         }
-        if (closeRing && handler != null) handler.post(() -> bus.send(RuntimeBus.UI, "cancel", new Bundle()));
+        if (closeRing && handler != null) handler.post(() -> {
+            PenPresentation.setRingAirSelection(0);
+            bus.send(RuntimeBus.UI, "cancel", new Bundle());
+        });
     }
     private void proAction(String action,boolean release,KeyTarget target,KeyEvent event,long mouseSession){
         if(release){PenMouse.action(action,true,mouseSession);return;}

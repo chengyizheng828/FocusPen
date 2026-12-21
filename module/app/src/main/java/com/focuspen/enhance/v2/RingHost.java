@@ -56,9 +56,10 @@ final class RingHost {
     private RingLayout layout;
     private boolean attached, hover;
     private boolean openedLocked;
-    /** Direction-selection (air-mouse) state: a virtual focus point driven by pen movement deltas. */
-    private boolean airMode;
-    private float airX, airY, airTravel;
+    private static final String AIR_TAG = "FocusPenRingAir";
+    private boolean heldSelection, airMode, airSampleSeen;
+    private long airGeneration, airSession;
+    private float airX, airY;
     private float tipX, tipY, anchorX, anchorY, direction = Float.NaN;
     private List<MenuEntry> entries = List.of();
     private long opened;
@@ -69,7 +70,8 @@ final class RingHost {
             boolean pointerExpired = pointer.expire(SystemClock.uptimeMillis());
             if (pointerExpired) {
                 hover = false;
-                if (session.select(null)) view.focusChanged();
+                if (heldSelection && session.active()) setAirMode(true);
+                else if (session.select(null)) view.focusChanged();
             }
             if (session.expire(SystemClock.uptimeMillis()) || !usable()
                     || session.active() && openedLocked != locked()) close();
@@ -145,7 +147,7 @@ final class RingHost {
     }
     private void receive(String event, Bundle b) {
         if ("preview".equals(event)) {
-            if (!open(0))
+            if (!open(0, false))
                 Toast.makeText(context, "快捷环暂不可用，请检查弧形菜单设置", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -158,15 +160,15 @@ final class RingHost {
             return;
         }
         if ("cancel".equals(event)) { close(true); return; }
-        if ("airDelta".equals(event)) { airSteer(b.getFloat("dx"), b.getFloat("dy")); return; }
-        if ("release".equals(event)) { releaseSelect(); return; }
+        if ("airDelta".equals(event)) { airSteer(b.getLong("session"), b.getFloat("dx"), b.getFloat("dy")); return; }
+        if ("release".equals(event)) { releaseSelect(b.getInt("button", -1), b.getString("action", "")); return; }
         if (!"action".equals(event) || !usable()) return;
         PenAction action = PenAction.parse(b.getString("action", "none"));
         if (locked() && action != PenAction.RING) return;
         if (action == PenAction.RING && config.get().flag(ConfigSpec.RING)) {
             // Take the latest pen pose at invocation time. The layout is then frozen for
             // this menu session so the targets do not move while the user selects one.
-            open(b.getInt("button", 1));
+            open(b.getInt("button", 1), b.getBoolean("long"));
         } else if (action == PenAction.RECOGNITION) {
             try {
                 Intent i = new Intent(Intent.ACTION_ASSIST).setClassName("com.miui.voiceassist", "com.xiaomi.voiceassistant.VoiceService")
@@ -191,33 +193,63 @@ final class RingHost {
         if (update.deviceChanged()) close();
         tipX = pointer.x(); tipY = pointer.y(); hover = pointer.hover();
         direction = b.getBoolean("orientationValid") ? b.getFloat("orientation") - (float)Math.PI / 2 : Float.NaN;
-        if (hover) {
-            // Hover near the screen always wins; direction selection stops.
-            airMode = false;
-            if (session.active() && session.select(view.hit(x, y))) {
+        if (session.active() && heldSelection) {
+            // Absolute hover/contact wins while it is present. If the pen leaves the screen,
+            // begin a fresh relative selection with no stale highlighted target.
+            setAirMode(!pointer.recent(now));
+            if (hover && session.select(view.hit(x, y))) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); view.focusChanged();
+            } else if (!hover && !airMode && !view.pointPressed && session.select(null)) {
+                view.focusChanged();
             }
-        } else {
-            // Leaving hover cannot leave a stale target that a later key release accidentally launches.
-            if (session.active() && !airMode && session.select(null)) view.focusChanged();
-            if (update.contact() && session.active()) view.ripple(x, y);
         }
+        if (update.contact() && session.active()) view.ripple(x, y);
         updateWindow();
     }
-    /** Air-mouse selection: relative pen deltas steer a virtual focus point across the ring.
-     *  Nothing is selected until the pen has travelled past a small deadzone, so a steady
-     *  hand or a bare key release keeps the ring unselected. */
-    private void airSteer(float dx, float dy) {
-        if (!session.active() || !airMode || hover || !usable()) return;
-        airX += dx; airY += dy;
-        airTravel += (float) Math.hypot(dx, dy);
-        String target = airTravel >= view.dp(20) ? view.hit(airX, airY) : null;
+
+    private void setAirMode(boolean enabled) {
+        if (airMode == enabled) return;
+        airMode = enabled;
+        airX = airY = 0;
+        if (session.select(null)) view.focusChanged();
+        if (enabled) {
+            long id = ++airGeneration;
+            airSession = id;
+            airSampleSeen = false;
+            Log.i(AIR_TAG, "UI air start session=" + id + " deadzonePx=" + view.dp(20)
+                    + " anchor=" + anchorX + "," + anchorY + " items=" + entries.size());
+            main.postDelayed(() -> {
+                if (airMode && airSession == id && !airSampleSeen)
+                    Log.w(AIR_TAG, "UI no relative samples after 700ms session=" + id);
+            }, 700);
+        } else {
+            Log.i(AIR_TAG, "UI air stop session=" + airSession + " received=" + airSampleSeen);
+            airSession = 0;
+        }
+        publishState();
+    }
+
+    private void airSteer(long id, float dx, float dy) {
+        if (!session.active() || !heldSelection || !airMode || id != airSession || !usable()
+                || layout == null || !Float.isFinite(dx) || !Float.isFinite(dy)) return;
+        if (!airSampleSeen) {
+            airSampleSeen = true;
+            Log.i(AIR_TAG, "UI first relative sample session=" + id + " dx=" + dx + " dy=" + dy);
+        }
+        // Integrate displacement from the wake-up point, not distance travelled. Bound it
+        // so a long motion does not make subsequent direction changes unresponsive.
+        double nextX = (double) airX + dx, nextY = (double) airY + dy;
+        double distance = Math.hypot(nextX, nextY);
+        double scale = distance > layout.radius ? layout.radius / distance : 1;
+        airX = (float) (nextX * scale); airY = (float) (nextY * scale);
+        int index = layout.directionHit(airX, airY);
+        String target = index >= 0 && index < entries.size() ? entries.get(index).id : null;
         if (session.select(target)) {
             if (target != null) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             view.focusChanged();
         }
     }
-    private boolean open(int button) {
+    private boolean open(int button, boolean hold) {
         if (!usable() || !config.get().flag(ConfigSpec.RING)) return false;
         try {
             openedLocked = locked();
@@ -225,7 +257,9 @@ final class RingHost {
             if (entries.isEmpty()) { Toast.makeText(context, "请先在弧形菜单中添加可用项目", Toast.LENGTH_SHORT).show(); return false; }
             WindowMetrics metrics = wm.getCurrentWindowMetrics(); Rect bounds = metrics.getBounds();
             Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            boolean recent = !openedLocked && pointer.recent(SystemClock.uptimeMillis());
+            boolean absolute = pointer.recent(SystemClock.uptimeMillis());
+            hover = absolute && pointer.hover();
+            boolean recent = !openedLocked && absolute;
             float x = recent ? pointer.x() : bounds.centerX();
             float y = recent ? pointer.y() : bounds.centerY();
             float requestedDirection = openedLocked ? -(float)Math.PI / 2 : recent && Float.isFinite(direction) ? direction : Float.NaN;
@@ -233,26 +267,33 @@ final class RingHost {
                     bounds.right - insets.right, bounds.bottom - insets.bottom, view.dp(1), entries.size(),
                     requestedDirection);
             anchorX = layout.x; anchorY = layout.y; view.configureSurface();
-            airMode = !pointer.hover();
-            airX = anchorX; airY = anchorY; airTravel = 0;
+            heldSelection = hold && button > 0;
+            airMode = false; airSession = 0; airX = airY = 0;
             interactionVersion++;
             session.open(button, SystemClock.uptimeMillis());
             view.pointPressed = false;
             opened = SystemClock.uptimeMillis();
             view.begin();
-            updateWindow(); publishState(); view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            updateWindow();
+            if (!attached || !session.active()) return false;
+            if (heldSelection && !absolute) setAirMode(true);
+            else publishState();
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             return attached;
         } catch (Throwable e) { close(); Log.w("FocusPenRing", "Cannot open ring", e); return false; }
     }
     /** Key-up after a direction swipe commits the focused icon; a bare key-up keeps the ring
      *  open but stops direction selection, so the target can only be confirmed by tapping it
      *  from then on (the two modes coexist). */
-    private void releaseSelect() {
-        if (!session.active() || !usable()) return;
+    private void releaseSelect(int button, String action) {
+        if (!session.active() || !heldSelection || button != session.opener() || !"ring".equals(action) || !usable()) return;
         String selected = session.selection();
+        Log.i(AIR_TAG, "UI release held ring button=" + button + " selected=" + (selected != null)
+                + " air=" + airMode + " displacement=" + airX + "," + airY);
+        heldSelection = false;
         if (selected == null) {
-            airMode = false; airTravel = 0;
-            if (session.select(null)) view.focusChanged();
+            if (airMode) setAirMode(false);
+            else publishState();
             return;
         }
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -297,6 +338,8 @@ final class RingHost {
         boolean wasActive = session.active();
         boolean wasVisible = wasActive || view.visibility.value(SystemClock.uptimeMillis()) > 0;
         if (wasActive) view.renderState = session.state();
+        heldSelection = false;
+        airMode = false; airSession = 0; airX = airY = 0;
         session.cancel(); view.pointPressed = false; view.pressedId = null; view.pressedUntil = 0;
         if (animate && wasVisible && usable()) view.end();
         else if (!animate) view.stop();
@@ -305,7 +348,9 @@ final class RingHost {
     private void publishState() {
         if (bus == null) return;
         Bundle b = new Bundle(); b.putBoolean("ready", usable()); b.putBoolean("ring", session.active());
-        b.putBoolean("hold", false); b.putInt("button", session.opener());
+        b.putBoolean("hold", heldSelection && session.active()); b.putInt("button", session.opener());
+        b.putBoolean("air", airMode && heldSelection && session.active());
+        b.putLong("airSession", airSession);
         bus.send(RuntimeBus.INPUT, "uiState", b);
     }
     private void updateWindow() {
@@ -328,8 +373,10 @@ final class RingHost {
             if (redraw) view.invalidate();
         } catch (Throwable e) {
             session.cancel(); hover = false;
+            heldSelection = false; airMode = false; airSession = 0; airX = airY = 0;
             if (view.getParent() != null) try { wm.removeViewImmediate(view); } catch (Throwable ignored) { }
-            attached = false; Log.w("FocusPenRing", "Window unavailable", e);
+            attached = false; main.removeCallbacks(watchdog); publishState();
+            Log.w("FocusPenRing", "Window unavailable", e);
         }
     }
 
@@ -388,6 +435,7 @@ final class RingHost {
         }
         private void failInputRegion(Throwable failure) {
             session.cancel(); hover = false;
+            heldSelection = false; airMode = false; airSession = 0; airX = airY = 0;
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             main.post(RingHost.this::close);
             Log.w("FocusPenRing", "Input region unavailable; ring closed", failure);
@@ -447,7 +495,10 @@ final class RingHost {
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 pointPressed = false;
-                if (session.active()) { pressedId = null; pressedUntil = 0; }
+                if (session.active()) {
+                    pressedId = null; pressedUntil = 0;
+                    if (!heldSelection && session.select(null)) focusChanged();
+                }
             }
             invalidate();
             return true;
