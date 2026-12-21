@@ -3,6 +3,7 @@ package com.focuspen.enhance.v2;
 /** Arc geometry shared by drawing, clipping and input. Angles are screen radians. */
 final class RingLayout {
     static final int ITEMS_PER_PAGE = 12;
+    static final int AIR_DEADZONE_DP = 40;
     final float x, y, unit, radius, hitRadius, halfWidth, start, sweep;
     final float left, top, right, bottom;
     final boolean edgeFallback;
@@ -51,7 +52,7 @@ final class RingLayout {
     }
     /** Relative movement selects angular sectors, independently of the icon's radial hit area. */
     int directionHit(float dx, float dy) {
-        if (!Float.isFinite(dx) || !Float.isFinite(dy) || Math.hypot(dx, dy) < 20 * unit) return -1;
+        if (!Float.isFinite(dx) || !Float.isFinite(dy) || Math.hypot(dx, dy) < AIR_DEADZONE_DP * unit) return -1;
         double direction = Math.atan2(dy, dx);
         double halfSector = count == 1 ? Math.toRadians(15.5)
                 : sweep / (2.0 * (fullCircle() ? count : count - 1));

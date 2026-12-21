@@ -179,8 +179,8 @@ public final class InputStateTest {
                 for (int i = 0; i < count; i++) {
                     float dx = (layout.itemX(i) - layout.x) / layout.radius;
                     float dy = (layout.itemY(i) - layout.y) / layout.radius;
-                    require(layout.directionHit(dx * 10 * layout.unit, dy * 10 * layout.unit) == -1, "air dead zone");
-                    require(layout.directionHit(dx * 21 * layout.unit, dy * 21 * layout.unit) == i, "air sector beyond dead zone");
+                    require(layout.directionHit(dx * 39 * layout.unit, dy * 39 * layout.unit) == -1, "air dead zone");
+                    require(layout.directionHit(dx * 41 * layout.unit, dy * 41 * layout.unit) == i, "air sector beyond dead zone");
                     require(layout.directionHit(dx * 300 * layout.unit, dy * 300 * layout.unit) == i, "air sector independent of radius");
                 }
             }

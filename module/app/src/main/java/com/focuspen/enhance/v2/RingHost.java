@@ -216,7 +216,7 @@ final class RingHost {
             long id = ++airGeneration;
             airSession = id;
             airSampleSeen = false;
-            Log.i(AIR_TAG, "UI air start session=" + id + " deadzonePx=" + view.dp(20)
+            Log.i(AIR_TAG, "UI air start session=" + id + " deadzonePx=" + view.dp(RingLayout.AIR_DEADZONE_DP)
                     + " anchor=" + anchorX + "," + anchorY + " items=" + entries.size());
             main.postDelayed(() -> {
                 if (airMode && airSession == id && !airSampleSeen)
