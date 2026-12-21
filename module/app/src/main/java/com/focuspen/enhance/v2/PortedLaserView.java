@@ -80,7 +80,7 @@ public final class PortedLaserView extends View {
     private final Runnable restoreCursorShape = () -> animateShape(0f);
     private CursorContrastSampler contrastSampler;
     private boolean contrastUnavailable;
-    private int arrowStyle; // 0 = iOS dot (circle), 1 = Android stemmed arrow, 2 = Linux stemless arrow
+    private int arrowStyle; // 0 = iOS dot, 1 = rounded arrow, 2 = classic arrow
     private final Path androidArrowPath = new Path();
     private final Path linuxArrowPath = new Path();
     private final Paint cursorFill = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
@@ -105,7 +105,7 @@ public final class PortedLaserView extends View {
         density = context.getResources().getDisplayMetrics().density;
         cursorRadius = ConfigSpec.CURSOR_SIZE_DEFAULT * density / 2f;
         cursorBorder = density;
-        // Bibata-Modern rounded pointer, vertically flipped per device owner; nose hotspot at (0, 0).
+        // Bibata-Modern rounded pointer; translate its upper-left nose to the click coordinate.
         androidArrowPath.moveTo(-0.071f, -0.088f);
         androidArrowPath.lineTo(-0.026f, -0.833f);
         androidArrowPath.cubicTo(-0.024f, -0.869f, -0.020f, -0.901f, -0.011f, -0.928f);
@@ -125,7 +125,8 @@ public final class PortedLaserView extends View {
         androidArrowPath.cubicTo(0.051f, 0.087f, 0.003f, 0.056f, -0.023f, 0.029f);
         androidArrowPath.cubicTo(-0.050f, 0.000f, -0.073f, -0.045f, -0.071f, -0.088f);
         androidArrowPath.close();
-        // Bibata-Original crisp pointer, vertically flipped per device owner; sharp tip hotspot at (0, 0).
+        androidArrowPath.offset(-0.039f, 0.995f);
+        // Bibata-Original crisp pointer; translate its sharp upper-left tip to the click coordinate.
         linuxArrowPath.moveTo(0.056f, -0.906f);
         linuxArrowPath.lineTo(0.062f, -1.002f);
         linuxArrowPath.lineTo(0.130f, -0.934f);
@@ -137,6 +138,7 @@ public final class PortedLaserView extends View {
         linuxArrowPath.lineTo(0.000f, 0.000f);
         linuxArrowPath.lineTo(0.007f, -0.111f);
         linuxArrowPath.close();
+        linuxArrowPath.offset(-0.062f, 1.002f);
         shapeAnimator.setDuration(135);
         shapeAnimator.addUpdateListener(animator -> {
             cursorShape = (float) animator.getAnimatedValue();
@@ -195,9 +197,10 @@ public final class PortedLaserView extends View {
         float drag = Math.max(0f, cursorShape - 1f);
         float radius = cursorRadius * (1f - 0.24f * Math.min(cursorShape, 1f) + 0.42f * drag);
         if (arrowStyle != 0) {
-            drawArrow(canvas, radius, drag);
+            drawArrow(canvas, radius);
             return;
         }
+        cursorFill.setStyle(Paint.Style.FILL);
         canvas.drawCircle(x, y, radius, cursorFill);
         cursorOutline.setStyle(Paint.Style.STROKE);
         cursorOutline.setStrokeJoin(Paint.Join.MITER);
@@ -212,10 +215,9 @@ public final class PortedLaserView extends View {
         }
     }
 
-    private void drawArrow(Canvas canvas, float radius, float drag) {
-        // Arrow pointers: dark body with a light halo behind it. Uses the exact same animated
-        // size, opacity and contrast paints as the circular cursor, so the black/white
-        // adaptation, transparency and press/drag animations all carry over.
+    private void drawArrow(Canvas canvas, float radius) {
+        // Both paths have their tip at (0, 0), so all press/drag scaling is about
+        // the actual click position. The arrow itself provides the animated feedback.
         Path path = arrowStyle == 2 ? linuxArrowPath : androidArrowPath;
         float size = radius * 2f;
         int save = canvas.save();
@@ -227,15 +229,6 @@ public final class PortedLaserView extends View {
         canvas.drawPath(path, cursorFill);
         cursorOutline.setStyle(Paint.Style.FILL);
         canvas.drawPath(path, cursorOutline);
-        if (drag > 0f) {
-            // A grip mark signals dragging, positioned inside each arrow's body.
-            float gx = 0.30f, gy = -0.45f;
-            cursorOutline.setStyle(Paint.Style.FILL);
-            cursorOutline.setAlpha(Math.round(CURSOR_ALPHA * drag));
-            canvas.drawCircle(gx, gy, 0.10f, cursorOutline);
-            cursorFill.setAlpha(Math.round(CURSOR_ALPHA * drag));
-            canvas.drawCircle(gx, gy, 0.045f, cursorFill);
-        }
         canvas.restoreToCount(save);
     }
 
